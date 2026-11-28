@@ -268,7 +268,7 @@ export async function searchPublicCatalog(query: string, city?: string) {
   const pattern = `%${normalized}%`;
   const [publicRestaurants, dishes] = await Promise.all([
     db.select().from(restaurants).where(and(eq(restaurants.status, "active"), or(like(restaurants.name, pattern), like(restaurants.type, pattern), like(restaurants.address, pattern)))).limit(50),
-    db.select({ id: menuItems.id, restaurantId: menuItems.restaurantId, restaurantName: restaurants.name, name: menuItems.name, description: menuItems.description, priceKopecks: menuItems.priceKopecks, prepMinutes: menuItems.prepMinutes })
+    db.select({ id: menuItems.id, restaurantId: menuItems.restaurantId, restaurantName: restaurants.name, name: menuItems.name, description: menuItems.description, priceKopecks: menuItems.priceKopecks, imageUrl: menuItems.imageUrl, prepMinutes: menuItems.prepMinutes })
       .from(menuItems)
       .innerJoin(restaurants, eq(restaurants.id, menuItems.restaurantId))
       .where(and(eq(restaurants.status, "active"), eq(menuItems.available, 1), or(like(menuItems.name, pattern), like(menuItems.description, pattern)))).limit(100),
@@ -379,6 +379,8 @@ export async function getRestaurantOwnerDashboard(userId: number) {
       address: restaurants.address,
       phone: restaurants.phone,
       description: restaurants.description,
+      logoUrl: restaurants.logoUrl,
+      coverUrl: restaurants.coverUrl,
       deliveryConditions: restaurants.deliveryConditions,
       deliveryFeeKopecks: restaurants.deliveryFeeKopecks,
       freeDeliveryThresholdKopecks: restaurants.freeDeliveryThresholdKopecks,
@@ -393,15 +395,17 @@ export async function getRestaurantOwnerDashboard(userId: number) {
       categoryId: menuItems.categoryId,
       name: menuItems.name,
       description: menuItems.description,
+      imageUrl: menuItems.imageUrl,
       priceKopecks: menuItems.priceKopecks,
+      portionLabel: menuItems.portionLabel,
       prepMinutes: menuItems.prepMinutes,
       available: menuItems.available,
       createdAt: menuItems.createdAt,
       updatedAt: menuItems.updatedAt,
     }).from(menuItems).where(eq(menuItems.restaurantId, restaurantId)).orderBy(menuItems.id),
   ]);
-  const restaurant = legacyRestaurant ? { ...legacyRestaurant, logoUrl: null as string | null, coverUrl: null as string | null } : undefined;
-  const items = legacyItems.map((item) => ({ ...item, imageUrl: null as string | null, portionLabel: null as string | null }));
+  const restaurant = legacyRestaurant;
+  const items = legacyItems;
   const [discounts, promoCodesList] = await Promise.all([db!.select().from(menuDiscounts).where(eq(menuDiscounts.restaurantId, restaurantId)), db!.select().from(promoCodes).where(eq(promoCodes.restaurantId, restaurantId)).orderBy(desc(promoCodes.createdAt))]);
   let hours: typeof restaurantHours.$inferSelect[] = [];
   try {

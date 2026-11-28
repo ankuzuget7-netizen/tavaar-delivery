@@ -8,6 +8,7 @@ export type CartItem = {
   menuItemId: number;
   restaurantId: number;
   restaurantName: string;
+  imageUrl?: string | null;
   name: string;
   description?: string | null;
   priceKopecks: number;
@@ -66,7 +67,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     }
     setCart((current) => {
       const existing = current.find((line) => line.menuItemId === item.menuItemId);
-      if (existing) return current.map((line) => line.menuItemId === item.menuItemId ? { ...line, quantity: Math.min(99, line.quantity + item.quantity) } : line);
+      if (existing) return current.map((line) => line.menuItemId === item.menuItemId ? { ...line, imageUrl: item.imageUrl ?? line.imageUrl, quantity: Math.min(99, line.quantity + item.quantity) } : line);
       return [...current, item];
     });
   }, [cart]);
