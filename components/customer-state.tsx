@@ -26,6 +26,7 @@ type CustomerState = {
   hydrated: boolean;
   addToCart: (item: CartItem) => void;
   setCartQuantity: (menuItemId: number, quantity: number) => void;
+  setCartItemImage: (menuItemId: number, imageUrl: string) => void;
   removeFromCart: (menuItemId: number) => void;
   clearCart: () => void;
   toggleFavorite: (restaurantId: number) => void;
@@ -72,6 +73,12 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     });
   }, [cart]);
 
+  const setCartItemImage = useCallback((menuItemId: number, imageUrl: string) => {
+    const normalizedImageUrl = imageUrl.trim();
+    if (!normalizedImageUrl) return;
+    setCart((current) => current.map((item) => item.menuItemId === menuItemId && item.imageUrl !== normalizedImageUrl ? { ...item, imageUrl: normalizedImageUrl } : item));
+  }, []);
+
   const replaceCart = () => {
     if (pendingItem) setCart([pendingItem]);
     setPendingItem(null);
@@ -86,6 +93,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     cartCount: cart.reduce((sum, item) => sum + item.quantity, 0),
     hydrated,
     addToCart,
+    setCartItemImage,
     setCartQuantity: (menuItemId, quantity) => setCart((current) => quantity <= 0 ? current.filter((item) => item.menuItemId !== menuItemId) : current.map((item) => item.menuItemId === menuItemId ? { ...item, quantity: Math.min(99, quantity) } : item)),
     removeFromCart: (menuItemId) => setCart((current) => current.filter((item) => item.menuItemId !== menuItemId)),
     clearCart: () => setCart([]),
@@ -93,7 +101,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     replaceFavorites: (restaurantIds) => setFavorites(Array.from(new Set(restaurantIds))),
     setSelectedCity: setSelectedCityState,
     isFavorite: (restaurantId) => favorites.includes(restaurantId),
-  }), [addToCart, cart, favorites, hydrated, selectedCity]);
+  }), [addToCart, cart, favorites, hydrated, selectedCity, setCartItemImage]);
 
   return <CustomerStateContext.Provider value={value}>
     {children}
