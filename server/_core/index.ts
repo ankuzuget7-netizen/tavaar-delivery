@@ -13,6 +13,7 @@ import { clearLegacySessionCookie } from "./cookies";
 import { attachRealtime } from "./realtime";
 import { parseBotStart, type PhoneChannel } from "./bots";
 import { deliverBotCode, handleBotStart } from "../phone-auth";
+import { processPaymentWebhook } from "../payments";
 
 async function startServer() {
   const app = express();
@@ -54,6 +55,17 @@ async function startServer() {
   };
   app.post("/api/bots/telegram/webhook", botWebhook("telegram"));
   app.post("/api/bots/max/webhook", botWebhook("max"));
+  app.post("/api/payments/webhook", async (req, res) => {
+    try {
+      const rawPayload = typeof req.body === "string" ? req.body : JSON.stringify(req.body ?? {});
+      const result = await processPaymentWebhook(rawPayload, req.header("x-payment-signature") ?? undefined);
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "PAYMENT_WEBHOOK_FAILED";
+      const status = message === "PAYMENTS_DISABLED" ? 404 : ["INVALID_PAYMENT_SIGNATURE", "INVALID_PAYMENT_EVENT", "PAYMENT_ORDER_MISMATCH", "PAYMENT_RECORD_MISMATCH"].includes(message) ? 400 : 503;
+      res.status(status).json({ ok: false });
+    }
+  });
 
   app.use(
     "/api/trpc",

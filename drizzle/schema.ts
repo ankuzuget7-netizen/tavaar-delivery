@@ -183,7 +183,8 @@ export const orders = mysqlTable("orders", {
   restaurantId: int("restaurantId").notNull().references(() => restaurants.id),
   status: mysqlEnum("status", ["placed", "restaurant_confirmed", "preparing", "ready", "courier_assigned", "handed_to_courier", "in_transit", "delivered", "completed", "cancelled", "restaurant_rejected", "payment_error", "refunded", "complaint"]).default("placed").notNull(),
   fulfillment: mysqlEnum("fulfillment", ["delivery", "pickup"]).default("delivery").notNull(),
-  paymentMethod: mysqlEnum("paymentMethod", ["cash"]).default("cash").notNull(),
+  paymentMethod: mysqlEnum("paymentMethod", ["cash", "online"]).default("cash").notNull(),
+  paymentStatus: mysqlEnum("paymentStatus", ["not_required", "pending", "authorized", "paid", "failed", "cancelled", "refunded"]).default("not_required").notNull(),
   idempotencyKey: varchar("idempotencyKey", { length: 64 }).unique(),
   address: varchar("address", { length: 400 }).notNull(),
   contactPhone: varchar("contactPhone", { length: 32 }),
@@ -200,6 +201,39 @@ export const orders = mysqlTable("orders", {
 
 export type Order = typeof orders.$inferSelect;
 export type InsertOrder = typeof orders.$inferInsert;
+
+export const payments = mysqlTable("payments", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull().references(() => orders.id).unique(),
+  restaurantId: int("restaurantId").notNull().references(() => restaurants.id),
+  provider: varchar("provider", { length: 64 }).notNull(),
+  providerPaymentId: varchar("providerPaymentId", { length: 160 }).unique(),
+  idempotencyKey: varchar("idempotencyKey", { length: 128 }).notNull().unique(),
+  amountKopecks: int("amountKopecks").notNull(),
+  currency: varchar("currency", { length: 3 }).default("RUB").notNull(),
+  status: mysqlEnum("status", ["pending", "authorized", "paid", "failed", "cancelled", "refunded"]).default("pending").notNull(),
+  rawMetadata: text("rawMetadata"),
+  paidAt: timestamp("paidAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, (table) => ({ restaurantOrder: uniqueIndex("payments_restaurant_order").on(table.restaurantId, table.orderId) }));
+
+export type Payment = typeof payments.$inferSelect;
+export type InsertPayment = typeof payments.$inferInsert;
+
+export const paymentEvents = mysqlTable("payment_events", {
+  id: int("id").autoincrement().primaryKey(),
+  provider: varchar("provider", { length: 64 }).notNull(),
+  providerEventId: varchar("providerEventId", { length: 160 }).notNull(),
+  providerPaymentId: varchar("providerPaymentId", { length: 160 }),
+  orderId: int("orderId").references(() => orders.id),
+  restaurantId: int("restaurantId").references(() => restaurants.id),
+  eventType: varchar("eventType", { length: 80 }).notNull(),
+  payload: text("payload").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => ({ providerEvent: uniqueIndex("payment_events_provider_event").on(table.provider, table.providerEventId) }));
+
+export type PaymentEvent = typeof paymentEvents.$inferSelect;
 
 export const orderItems = mysqlTable("order_items", {
   id: int("id").autoincrement().primaryKey(),

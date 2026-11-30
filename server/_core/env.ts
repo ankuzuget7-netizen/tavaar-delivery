@@ -14,6 +14,14 @@ export const ENV = {
   s3AccessKey: process.env.S3_ACCESS_KEY ?? "",
   s3SecretKey: process.env.S3_SECRET_KEY ?? "",
   s3Region: process.env.S3_REGION ?? "ru-msk",
+  onlinePaymentsEnabled: process.env.ONLINE_PAYMENTS_ENABLED === "true",
+  paymentProvider: process.env.PAYMENT_PROVIDER ?? "disabled",
+  paymentShopId: process.env.PAYMENT_SHOP_ID ?? "",
+  paymentPublicKey: process.env.PAYMENT_PUBLIC_KEY ?? "",
+  paymentSecretKey: process.env.PAYMENT_SECRET_KEY ?? "",
+  paymentWebhookSecret: process.env.PAYMENT_WEBHOOK_SECRET ?? "",
+  paymentApiUrl: process.env.PAYMENT_API_URL ?? "",
+  paymentCallbackUrl: process.env.PAYMENT_CALLBACK_URL ?? "",
 };
 
 if (ENV.isProduction) {

@@ -60,6 +60,7 @@ import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, protectedProcedure, publicProcedure, router, superAdminProcedure } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { createCustomerPaymentIntent, getCustomerPaymentStatus, paymentConfig } from "./payments";
 import { sdk } from "./_core/sdk";
 import type { TrpcContext } from "./_core/context";
 import {
@@ -358,6 +359,24 @@ export const appRouter = router({
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось оформить заказ." });
         }
       }),
+  }),
+
+  payments: router({
+    availability: publicProcedure.query(() => ({ enabled: paymentConfig.enabled, provider: paymentConfig.enabled ? paymentConfig.provider : null })),
+    createIntent: protectedProcedure.input(z.object({ orderId: z.number().int().positive(), idempotencyKey: z.string().uuid() })).mutation(async ({ ctx, input }) => {
+      try { return await createCustomerPaymentIntent(ctx.user.id, input.orderId, input.idempotencyKey); }
+      catch (error) {
+        const code = error instanceof Error ? error.message : "";
+        if (code === "PAYMENTS_DISABLED" || code === "PAYMENT_PROVIDER_NOT_CONFIGURED") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Онлайн-оплата пока недоступна." });
+        if (code === "ORDER_NOT_FOUND") throw new TRPCError({ code: "NOT_FOUND", message: "Заказ не найден." });
+        if (code === "PAYMENT_IDEMPOTENCY_CONFLICT") throw new TRPCError({ code: "CONFLICT", message: "Ключ повторной оплаты уже связан с другим заказом." });
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Не удалось создать платёж." });
+      }
+    }),
+    status: protectedProcedure.input(z.object({ orderId: z.number().int().positive() })).query(async ({ ctx, input }) => {
+      try { return await getCustomerPaymentStatus(ctx.user.id, input.orderId); }
+      catch { throw new TRPCError({ code: "NOT_FOUND", message: "Заказ не найден." }); }
+    }),
   }),
 
   push: router({
