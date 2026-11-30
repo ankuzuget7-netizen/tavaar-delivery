@@ -619,6 +619,8 @@ function promoDiscount(subtotalKopecks: number, promo: typeof promoCodes.$inferS
 }
 async function priceMenuLines(tx: any, restaurantId: number, requested: { menuItemId: number; quantity: number }[]) {
   const ids = [...new Set(requested.map((item) => item.menuItemId))];
+  const allMenu = await tx.select({ id: menuItems.id, restaurantId: menuItems.restaurantId, available: menuItems.available }).from(menuItems).where(inArray(menuItems.id, ids));
+  if (allMenu.some((item: any) => item.restaurantId !== restaurantId)) throw new Error("В одном заказе можно оформить блюда только из одного заведения.");
   const menu = await tx.select().from(menuItems).where(and(eq(menuItems.restaurantId, restaurantId), eq(menuItems.available, 1), inArray(menuItems.id, ids)));
   if (menu.length !== ids.length) throw new Error("MENU_ITEMS_UNAVAILABLE");
   const discounts = await tx.select().from(menuDiscounts).where(eq(menuDiscounts.restaurantId, restaurantId));

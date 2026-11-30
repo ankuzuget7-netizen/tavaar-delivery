@@ -50,7 +50,15 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     Promise.all([AsyncStorage.getItem(CART_KEY), AsyncStorage.getItem(FAVORITES_KEY), AsyncStorage.getItem(CITY_KEY)]).then(([savedCart, savedFavorites, savedCity]) => {
-      try { if (savedCart) setCart(JSON.parse(savedCart)); } catch { setCart([]); }
+      try {
+        if (savedCart) {
+          const restored = JSON.parse(savedCart);
+          if (Array.isArray(restored)) {
+            const restaurantId = restored[0]?.restaurantId;
+            setCart(restored.filter((item) => item && item.restaurantId === restaurantId));
+          }
+        }
+      } catch { setCart([]); }
       try { if (savedFavorites) setFavorites(JSON.parse(savedFavorites)); } catch { setFavorites([]); }
       if (savedCity) setSelectedCityState(savedCity);
       setHydrated(true);
@@ -62,16 +70,16 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
   useEffect(() => { if (hydrated) { if (selectedCity) void AsyncStorage.setItem(CITY_KEY, selectedCity); else void AsyncStorage.removeItem(CITY_KEY); } }, [selectedCity, hydrated]);
 
   const addToCart = useCallback((item: CartItem) => {
-    if (cart.length > 0 && cart[0].restaurantId !== item.restaurantId) {
-      setPendingItem(item);
-      return;
-    }
     setCart((current) => {
+      if (current.length > 0 && current[0].restaurantId !== item.restaurantId) {
+        setPendingItem(item);
+        return current;
+      }
       const existing = current.find((line) => line.menuItemId === item.menuItemId);
       if (existing) return current.map((line) => line.menuItemId === item.menuItemId ? { ...line, imageUrl: item.imageUrl ?? line.imageUrl, quantity: Math.min(99, line.quantity + item.quantity) } : line);
       return [...current, item];
     });
-  }, [cart]);
+  }, []);
 
   const setCartItemImage = useCallback((menuItemId: number, imageUrl: string) => {
     const normalizedImageUrl = imageUrl.trim();
@@ -107,9 +115,10 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     {children}
     <Modal visible={Boolean(pendingItem)} transparent animationType="fade" onRequestClose={() => setPendingItem(null)}>
       <View style={styles.backdrop}><View style={[styles.dialog, { backgroundColor: colors.surface }]}>
-        <Text style={[styles.dialogTitle, { color: colors.foreground }]}>Сменить заведение?</Text>
-        <Text style={[styles.dialogBody, { color: colors.muted }]}>В вашей корзине уже есть блюда другого заведения. Очистить корзину и добавить новый заказ?</Text>
-        <View style={styles.actions}><Pressable onPress={() => setPendingItem(null)} style={[styles.cancel, { borderColor: colors.border }]}><Text style={[styles.cancelText, { color: colors.foreground }]}>Отмена</Text></Pressable><Pressable onPress={replaceCart} style={[styles.confirm, { backgroundColor: colors.primary }]}><Text style={styles.confirmText}>Очистить корзину и продолжить</Text></Pressable></View>
+        <Text style={[styles.dialogTitle, { color: colors.foreground }]}>В одном заказе — одно заведение</Text>
+        <Text style={[styles.dialogBody, { color: colors.muted }]}>В текущей корзине уже есть блюда из «{cart[0]?.restaurantName}». Нельзя добавить в этот же заказ блюдо из «{pendingItem?.restaurantName}».</Text>
+        <Text style={[styles.dialogHint, { color: colors.foreground }]}>Оставьте текущую корзину или очистите её и начните новый заказ.</Text>
+        <View style={styles.actions}><Pressable onPress={() => setPendingItem(null)} style={[styles.cancel, { borderColor: colors.border }]}><Text style={[styles.cancelText, { color: colors.foreground }]}>Оставить текущую корзину</Text></Pressable><Pressable onPress={replaceCart} style={[styles.confirm, { backgroundColor: colors.primary }]}><Text style={styles.confirmText}>Очистить и добавить новое</Text></Pressable></View>
       </View></View>
     </Modal>
   </CustomerStateContext.Provider>;
@@ -121,4 +130,4 @@ export function useCustomerState() {
   return value;
 }
 
-const styles = StyleSheet.create({ backdrop: { flex: 1, backgroundColor: "#160B0870", justifyContent: "center", padding: 22 }, dialog: { borderRadius: 24, padding: 20, gap: 13 }, dialogTitle: { fontSize: 22, fontWeight: "800" }, dialogBody: { fontSize: 14, lineHeight: 21 }, actions: { flexDirection: "row", gap: 9, alignItems: "stretch", marginTop: 4 }, cancel: { flex: 1, minHeight: 48, borderRadius: 13, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 }, cancelText: { fontSize: 12, fontWeight: "800" }, confirm: { flex: 1, minHeight: 48, borderRadius: 13, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 }, confirmText: { color: "#FFF8F1", fontSize: 12, fontWeight: "800", textAlign: "center" } });
+const styles = StyleSheet.create({ backdrop: { flex: 1, backgroundColor: "#160B0870", justifyContent: "center", padding: 22 }, dialog: { borderRadius: 24, padding: 20, gap: 13 }, dialogTitle: { fontSize: 22, fontWeight: "800" }, dialogBody: { fontSize: 14, lineHeight: 21 }, dialogHint: { fontSize: 13, lineHeight: 19, fontWeight: "700" }, actions: { flexDirection: "row", gap: 9, alignItems: "stretch", marginTop: 4 }, cancel: { flex: 1, minHeight: 58, borderRadius: 13, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 }, cancelText: { fontSize: 12, fontWeight: "800", textAlign: "center" }, confirm: { flex: 1, minHeight: 58, borderRadius: 13, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 }, confirmText: { color: "#FFF8F1", fontSize: 12, fontWeight: "800", textAlign: "center" } });
