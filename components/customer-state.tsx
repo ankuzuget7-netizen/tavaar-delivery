@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useColors } from "@/hooks/use-colors";
@@ -21,6 +21,7 @@ type CustomerState = {
   favorites: number[];
   selectedCity: string | null;
   cartRestaurantId: number | null;
+  hasMixedRestaurants: boolean;
   cartTotalKopecks: number;
   cartCount: number;
   hydrated: boolean;
@@ -47,6 +48,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
   const [selectedCity, setSelectedCityState] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [pendingItem, setPendingItem] = useState<CartItem | null>(null);
+  const cartRef = useRef<CartItem[]>([]);
 
   useEffect(() => {
     Promise.all([AsyncStorage.getItem(CART_KEY), AsyncStorage.getItem(FAVORITES_KEY), AsyncStorage.getItem(CITY_KEY)]).then(([savedCart, savedFavorites, savedCity]) => {
@@ -54,8 +56,12 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
         if (savedCart) {
           const restored = JSON.parse(savedCart);
           if (Array.isArray(restored)) {
-            const restaurantId = restored[0]?.restaurantId;
-            setCart(restored.filter((item) => item && item.restaurantId === restaurantId));
+            const restaurantId = Number(restored[0]?.restaurantId);
+            const normalized = Number.isInteger(restaurantId) && restaurantId > 0
+              ? restored.filter((item) => item && Number(item.restaurantId) === restaurantId)
+              : [];
+            cartRef.current = normalized;
+            setCart(normalized);
           }
         }
       } catch { setCart([]); }
@@ -70,16 +76,20 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
   useEffect(() => { if (hydrated) { if (selectedCity) void AsyncStorage.setItem(CITY_KEY, selectedCity); else void AsyncStorage.removeItem(CITY_KEY); } }, [selectedCity, hydrated]);
 
   const addToCart = useCallback((item: CartItem) => {
-    setCart((current) => {
-      if (current.length > 0 && current[0].restaurantId !== item.restaurantId) {
-        setPendingItem(item);
-        return current;
-      }
-      const existing = current.find((line) => line.menuItemId === item.menuItemId);
-      if (existing) return current.map((line) => line.menuItemId === item.menuItemId ? { ...line, imageUrl: item.imageUrl ?? line.imageUrl, quantity: Math.min(99, line.quantity + item.quantity) } : line);
-      return [...current, item];
-    });
+    const current = cartRef.current;
+    if (current.length > 0 && current[0].restaurantId !== item.restaurantId) {
+      setPendingItem(item);
+      return;
+    }
+    const existing = current.find((line) => line.menuItemId === item.menuItemId);
+    const next = existing
+      ? current.map((line) => line.menuItemId === item.menuItemId ? { ...line, imageUrl: item.imageUrl ?? line.imageUrl, quantity: Math.min(99, line.quantity + item.quantity) } : line)
+      : [...current, item];
+    cartRef.current = next;
+    setCart(next);
   }, []);
+
+  useEffect(() => { cartRef.current = cart; }, [cart]);
 
   const setCartItemImage = useCallback((menuItemId: number, imageUrl: string) => {
     const normalizedImageUrl = imageUrl.trim();
@@ -88,7 +98,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
   }, []);
 
   const replaceCart = () => {
-    if (pendingItem) setCart([pendingItem]);
+    if (pendingItem) { cartRef.current = [pendingItem]; setCart([pendingItem]); }
     setPendingItem(null);
   };
 
@@ -97,6 +107,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     favorites,
     selectedCity,
     cartRestaurantId: cart[0]?.restaurantId ?? null,
+    hasMixedRestaurants: cart.length > 1 && cart.some((item) => item.restaurantId !== cart[0].restaurantId),
     cartTotalKopecks: cart.reduce((sum, item) => sum + item.priceKopecks * item.quantity, 0),
     cartCount: cart.reduce((sum, item) => sum + item.quantity, 0),
     hydrated,
