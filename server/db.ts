@@ -153,17 +153,42 @@ export async function createRestaurantApplication(input: InsertRestaurantApplica
 export async function listRestaurantApplications() {
   const db = await getDb();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
-  return db.select().from(restaurantApplications).orderBy(desc(restaurantApplications.createdAt));
+  return db.select({
+    id: restaurantApplications.id,
+    name: restaurantApplications.name,
+    type: restaurantApplications.type,
+    address: restaurantApplications.address,
+    phone: restaurantApplications.phone,
+    contact: restaurantApplications.contact,
+    description: restaurantApplications.description,
+    submittedByUserId: restaurantApplications.submittedByUserId,
+    submittedByName: users.name,
+    submittedByPhone: users.phone,
+    submittedByEmail: users.email,
+    status: restaurantApplications.status,
+    createdAt: restaurantApplications.createdAt,
+    updatedAt: restaurantApplications.updatedAt,
+  }).from(restaurantApplications).leftJoin(users, eq(users.id, restaurantApplications.submittedByUserId)).orderBy(desc(restaurantApplications.createdAt));
 }
 
 export async function updateRestaurantApplicationStatus(
   id: number,
-  status: "rejected" | "suspended" | "pending",
+  status: "approved" | "rejected" | "suspended" | "pending",
 ) {
   const db = await getDb();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
-  await db.update(restaurantApplications).set({ status }).where(eq(restaurantApplications.id, id));
-  return { id, status };
+  return db.transaction(async (tx) => {
+    const [application] = await tx.select({ id: restaurantApplications.id }).from(restaurantApplications).where(eq(restaurantApplications.id, id)).limit(1);
+    if (!application) throw new Error("APPLICATION_NOT_FOUND");
+    const [restaurant] = await tx.select({ id: restaurants.id }).from(restaurants).where(eq(restaurants.applicationId, id)).limit(1);
+    if (status === "approved" && !restaurant) throw new Error("APPLICATION_REQUIRES_APPROVAL");
+    if (restaurant) {
+      const restaurantStatus = status === "approved" ? "active" : status === "suspended" ? "suspended" : "blocked";
+      await tx.update(restaurants).set({ status: restaurantStatus }).where(eq(restaurants.id, restaurant.id));
+    }
+    await tx.update(restaurantApplications).set({ status }).where(eq(restaurantApplications.id, id));
+    return { id, status };
+  });
 }
 
 export async function approveRestaurantApplication(input: { applicationId: number; ownerUserId?: number }) {
@@ -273,9 +298,11 @@ export async function searchPublicCatalog(query: string, city?: string) {
       .innerJoin(restaurants, eq(restaurants.id, menuItems.restaurantId))
       .where(and(eq(restaurants.status, "active"), eq(menuItems.available, 1), or(like(menuItems.name, pattern), like(menuItems.description, pattern)))).limit(100),
   ]);
-  const cityRestaurants = city ? new Set((await listPublicRestaurants(city)).map((restaurant) => restaurant.id)) : null;
+  const cityDetails = await listPublicRestaurants(city);
+  const cityRestaurants = city ? new Set(cityDetails.map((restaurant) => restaurant.id)) : null;
+  const detailsById = new Map(cityDetails.map((restaurant) => [restaurant.id, restaurant]));
   return {
-    restaurants: publicRestaurants.filter((restaurant) => !cityRestaurants || cityRestaurants.has(restaurant.id)).map((restaurant) => ({ ...restaurant, city: cityFromAddress(restaurant.address) })),
+    restaurants: publicRestaurants.filter((restaurant) => !cityRestaurants || cityRestaurants.has(restaurant.id)).map((restaurant) => ({ ...restaurant, city: cityFromAddress(restaurant.address), openStatus: detailsById.get(restaurant.id)?.openStatus })),
     dishes: dishes.filter((dish) => !cityRestaurants || cityRestaurants.has(dish.restaurantId)),
   };
 }

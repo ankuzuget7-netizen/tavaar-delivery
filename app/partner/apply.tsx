@@ -17,6 +17,7 @@ export default function PartnerApplyScreen() {
   const [values, setValues] = useState<FormValues>({ name: "", contact: "", phone: "", address: "", description: "" });
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const me = trpc.auth.me.useQuery();
   const set = (key: keyof FormValues, value: string) => setValues((current) => ({ ...current, [key]: value }));
   const valid = requiredFields.every((key) => values[key].trim().length > 0);
   const submit = trpc.restaurantApplications.submit.useMutation({
@@ -39,6 +40,8 @@ export default function PartnerApplyScreen() {
   if (submitted) {
     return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><View style={styles.success}><View style={[styles.successIcon, { backgroundColor: colors.success + "18" }]}><Ionicons name="checkmark-circle" size={54} color={colors.success} /></View><Text style={[styles.successTitle, { color: colors.foreground }]}>Заявка отправлена!</Text><Text style={[styles.successBody, { color: colors.muted }]}>Мы получили ваши данные и свяжемся с вами в ближайшее время по указанному контакту. Поможем подключить заведение к Таваар Доставка.</Text><Pressable onPress={() => router.replace("/" as never)} style={[styles.primaryButton, { backgroundColor: colors.primary }]}><Text style={styles.primaryText}>Вернуться на главную</Text></Pressable></View></ScreenContainer>;
   }
+  if (me.isLoading) return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><View style={styles.success}><Text style={[styles.successBody, { color: colors.muted }]}>Проверяем аккаунт…</Text></View></ScreenContainer>;
+  if (!me.data) return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><View style={styles.success}><View style={[styles.successIcon, { backgroundColor: colors.primary + "18" }]}><Ionicons name="person-outline" size={42} color={colors.primary} /></View><Text style={[styles.successTitle, { color: colors.foreground }]}>Войдите, чтобы подключить заведение</Text><Text style={[styles.successBody, { color: colors.muted }]}>Заявка автоматически свяжется с вашим аккаунтом. После одобрения этот же номер получит доступ к кабинету заведения.</Text><Pressable onPress={() => router.push("/auth/login" as never)} style={[styles.primaryButton, { backgroundColor: colors.primary }]}><Text style={styles.primaryText}>Войти по телефону</Text></Pressable></View></ScreenContainer>;
 
   return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><ScrollView ref={scrollRef} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
     <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="arrow-back" size={20} color={colors.foreground} /><Text style={[styles.backText, { color: colors.foreground }]}>Назад</Text></Pressable>

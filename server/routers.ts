@@ -98,7 +98,7 @@ export const appRouter = router({
     overview: superAdminProcedure.query(() => getOwnerOverview()),
     applications: superAdminProcedure.query(() => listRestaurantApplications()),
     approveApplication: superAdminProcedure.input(z.object({ applicationId: z.number().int().positive(), ownerUserId: z.number().int().positive().optional() })).mutation(async ({ ctx, input }) => { const result = await approveRestaurantApplication(input); await writeAuditLog({ actorUserId: ctx.user.id, action: "restaurant_application.approved", entityType: "restaurant_application", entityId: input.applicationId, metadata: { ownerUserId: input.ownerUserId ?? null } }); return result; }),
-    setApplicationStatus: superAdminProcedure.input(z.object({ id: z.number().int().positive(), status: z.enum(["rejected", "suspended", "pending"]) })).mutation(async ({ ctx, input }) => { const result = await updateRestaurantApplicationStatus(input.id, input.status); await writeAuditLog({ actorUserId: ctx.user.id, action: `restaurant_application.${input.status}`, entityType: "restaurant_application", entityId: input.id }); return result; }),
+    setApplicationStatus: superAdminProcedure.input(z.object({ id: z.number().int().positive(), status: z.enum(["approved", "rejected", "suspended", "pending"]) })).mutation(async ({ ctx, input }) => { const result = await updateRestaurantApplicationStatus(input.id, input.status); await writeAuditLog({ actorUserId: ctx.user.id, action: `restaurant_application.${input.status}`, entityType: "restaurant_application", entityId: input.id }); return result; }),
     users: superAdminProcedure.query(() => listOwnerUsers()),
     orders: superAdminProcedure.query(() => listOwnerOrders()),
     restaurants: superAdminProcedure.query(() => listOwnerRestaurants()),
@@ -230,7 +230,7 @@ export const appRouter = router({
   }),
 
   restaurantApplications: router({
-    submit: publicProcedure
+    submit: protectedProcedure
       .input(z.object({
         name: z.string().trim().min(2).max(160),
         type: z.string().trim().min(2).max(80),
@@ -278,11 +278,13 @@ export const appRouter = router({
         }
       }),
     setStatus: adminProcedure
-      .input(z.object({ id: z.number().int().positive(), status: z.enum(["rejected", "suspended", "pending"]) }))
+      .input(z.object({ id: z.number().int().positive(), status: z.enum(["approved", "rejected", "suspended", "pending"]) }))
       .mutation(async ({ input }) => {
         try {
           return await updateRestaurantApplicationStatus(input.id, input.status);
-        } catch {
+        } catch (error) {
+          if (error instanceof Error && error.message === "APPLICATION_NOT_FOUND") throw new TRPCError({ code: "NOT_FOUND", message: "Заявка не найдена." });
+          if (error instanceof Error && error.message === "APPLICATION_REQUIRES_APPROVAL") throw new TRPCError({ code: "CONFLICT", message: "Сначала одобрите заявку через операцию создания заведения." });
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось изменить статус заявки." });
         }
       }),
