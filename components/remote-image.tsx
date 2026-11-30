@@ -23,10 +23,12 @@ function resolveImageUri(value?: string | null): string | null {
   if (!uri) return null;
   if (/^(?:https?:|data:|file:|blob:|content:)/i.test(uri) || uri.startsWith("//")) return uri;
   if (uri.startsWith("/")) {
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.location?.origin) {
+      return `${window.location.origin}${uri}`;
+    }
     const apiBase = getApiBaseUrl().replace(/\/+$/, "");
     if (apiBase) return `${apiBase}${uri}`;
-    // Relative URIs work in the browser. Native builds must set API_BASE_URL just as the API client does.
-    if (Platform.OS === "web") return uri;
+    // Native builds must set API_BASE_URL just as the API client does.
   }
   return uri;
 }
