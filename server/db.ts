@@ -710,13 +710,13 @@ export async function createCustomerOrder(userId: number, input: {
 export async function listCustomerOrders(userId: number) {
   const db = await getDb();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
-  return db.select({ id: orders.id, status: orders.status, fulfillment: orders.fulfillment, address: orders.address, totalKopecks: orders.totalKopecks, subtotalKopecks: orders.subtotalKopecks, discountKopecks: orders.discountKopecks, promoCode: orders.promoCode, createdAt: orders.createdAt, restaurantName: restaurants.name }).from(orders).innerJoin(restaurants, eq(restaurants.id, orders.restaurantId)).where(eq(orders.customerId, userId)).orderBy(desc(orders.createdAt));
+  return db.select({ id: orders.id, status: orders.status, fulfillment: orders.fulfillment, address: orders.address, totalKopecks: orders.totalKopecks, subtotalKopecks: orders.subtotalKopecks, discountKopecks: orders.discountKopecks, promoCode: orders.promoCode, createdAt: orders.createdAt, restaurantName: restaurants.name, restaurantLogoUrl: restaurants.logoUrl }).from(orders).innerJoin(restaurants, eq(restaurants.id, orders.restaurantId)).where(eq(orders.customerId, userId)).orderBy(desc(orders.createdAt));
 }
 
 export async function getCustomerOrderDetails(userId: number, orderId: number) {
   const db = await getDb();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
-  const [order] = await db.select({ id: orders.id, status: orders.status, fulfillment: orders.fulfillment, paymentMethod: orders.paymentMethod, address: orders.address, contactPhone: orders.contactPhone, customerComment: orders.customerComment, totalKopecks: orders.totalKopecks, subtotalKopecks: orders.subtotalKopecks, discountKopecks: orders.discountKopecks, promoCode: orders.promoCode, deliveryFeeKopecks: orders.deliveryFeeKopecks, createdAt: orders.createdAt, updatedAt: orders.updatedAt, restaurantName: restaurants.name, restaurantPhone: restaurants.phone }).from(orders).innerJoin(restaurants, eq(restaurants.id, orders.restaurantId)).where(and(eq(orders.id, orderId), eq(orders.customerId, userId))).limit(1);
+  const [order] = await db.select({ id: orders.id, status: orders.status, fulfillment: orders.fulfillment, paymentMethod: orders.paymentMethod, address: orders.address, contactPhone: orders.contactPhone, customerComment: orders.customerComment, totalKopecks: orders.totalKopecks, subtotalKopecks: orders.subtotalKopecks, discountKopecks: orders.discountKopecks, promoCode: orders.promoCode, deliveryFeeKopecks: orders.deliveryFeeKopecks, createdAt: orders.createdAt, updatedAt: orders.updatedAt, restaurantName: restaurants.name, restaurantLogoUrl: restaurants.logoUrl, restaurantPhone: restaurants.phone }).from(orders).innerJoin(restaurants, eq(restaurants.id, orders.restaurantId)).where(and(eq(orders.id, orderId), eq(orders.customerId, userId))).limit(1);
   if (!order) throw new Error("ORDER_NOT_FOUND");
   const [items, history] = await Promise.all([
     db.select().from(orderItems).where(eq(orderItems.orderId, orderId)),
