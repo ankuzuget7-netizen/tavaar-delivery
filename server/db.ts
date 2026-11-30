@@ -650,11 +650,13 @@ export async function previewCustomerOrder(userId: number, input: { restaurantId
     const [restaurant] = await tx.select().from(restaurants).where(and(eq(restaurants.id, input.restaurantId), eq(restaurants.status, "active"))).limit(1);
     if (!restaurant) throw new Error("RESTAURANT_NOT_FOUND");
     const lines = await priceMenuLines(tx, input.restaurantId, input.items);
+    const itemsSubtotalKopecks = lines.reduce((sum: number, line: any) => sum + line.originalPriceKopecks * line.quantity, 0);
+    const itemDiscountKopecks = lines.reduce((sum: number, line: any) => sum + line.discountKopecks * line.quantity, 0);
     const subtotalKopecks = lines.reduce((sum: number, line: any) => sum + line.lineTotalKopecks, 0);
     const { promo, discountKopecks } = await resolvePromo(tx, input.restaurantId, userId, input.promoCode, subtotalKopecks);
     const pricedSubtotalKopecks = Math.max(0, subtotalKopecks - discountKopecks);
     const deliveryFeeKopecks = calculateDeliveryFee(restaurant, pricedSubtotalKopecks, input.fulfillment);
-    return { restaurantId: input.restaurantId, lines, subtotalKopecks, freeDeliveryThresholdKopecks: restaurant.freeDeliveryThresholdKopecks, deliveryFeeKopecks, promoDiscountKopecks: discountKopecks, discountKopecks: lines.reduce((sum: number, line: any) => sum + line.discountKopecks * line.quantity, 0) + discountKopecks, totalKopecks: Math.max(0, subtotalKopecks - discountKopecks + deliveryFeeKopecks), promoCode: promo?.code ?? null };
+    return { restaurantId: input.restaurantId, lines, itemsSubtotalKopecks, itemDiscountKopecks, subtotalKopecks, freeDeliveryThresholdKopecks: restaurant.freeDeliveryThresholdKopecks, deliveryFeeKopecks, promoDiscountKopecks: discountKopecks, discountKopecks: itemDiscountKopecks + discountKopecks, totalKopecks: Math.max(0, subtotalKopecks - discountKopecks + deliveryFeeKopecks), promoCode: promo?.code ?? null };
   });
 }
 
