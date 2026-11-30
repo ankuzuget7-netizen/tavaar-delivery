@@ -16,11 +16,11 @@ export default function AdminApplicationsScreen() {
   const [filter, setFilter] = useState<Status | "all">("pending");
   const [ownerIds, setOwnerIds] = useState<Record<number, string>>({});
   const me = trpc.auth.me.useQuery();
-  const applications = trpc.restaurantApplications.list.useQuery(undefined, { enabled: me.data?.role === "admin" });
+  const applications = trpc.restaurantApplications.list.useQuery(undefined, { enabled: me.data?.role === "admin" || me.data?.role === "super_admin" });
   const updateStatus = trpc.restaurantApplications.setStatus.useMutation({ onSuccess: () => applications.refetch() });
   const approve = trpc.restaurantApplications.approve.useMutation({ onSuccess: () => applications.refetch() });
   const rows = useMemo(() => (applications.data ?? []).filter((item) => filter === "all" || item.status === filter), [applications.data, filter]);
-  const isAdmin = me.data?.role === "admin";
+  const isAdmin = me.data?.role === "admin" || me.data?.role === "super_admin";
 
   if (me.isLoading) return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><Text style={[styles.loading, { color: colors.muted }]}>Проверяем доступ…</Text></ScreenContainer>;
   if (!isAdmin) return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><View style={styles.locked}><View style={[styles.lockIcon, { backgroundColor: colors.error + "16" }]}><Ionicons name="lock-closed-outline" size={30} color={colors.error} /></View><Text style={[styles.lockTitle, { color: colors.foreground }]}>Доступ ограничен</Text><Text style={[styles.lockBody, { color: colors.muted }]}>Раздел заявок доступен только пользователям с серверной ролью администратора. Скрытая кнопка не выдаёт права доступа.</Text><Pressable onPress={() => router.back()} style={[styles.primaryButton, { backgroundColor: colors.primary }]}><Text style={styles.primaryText}>Вернуться назад</Text></Pressable></View></ScreenContainer>;
