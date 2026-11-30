@@ -31,7 +31,7 @@ export default function ProfileScreen() {
     <ActionRow icon="location-outline" title="Адреса доставки" body="Добавление и основной адрес" onPress={() => router.push("/account/addresses" as never)} colors={colors} />
     {(me.data.role === "super_admin" || me.data.role === "admin" || isRestaurantOwner) ? <Text style={[styles.section, { color: colors.foreground }]}>Рабочие панели</Text> : null}
     {me.data.role === "super_admin" ? <ActionRow icon="shield-checkmark-outline" title="Управление платформой" body="Открывается внутри tavaar.online: заведения, заявки, пользователи и заказы" onPress={() => router.push("/owner" as never)} colors={colors} /> : null}
-    {me.data.role === "admin" ? <ActionRow icon="shield-checkmark-outline" title="Панель администратора платформы" body="Открывается внутри tavaar.online: заявки заведений и модерация" onPress={() => router.push("/admin/applications" as never)} colors={colors} /> : null}
+    {me.data.role === "admin" || me.data.role === "super_admin" ? <ActionRow icon="shield-checkmark-outline" title="Панель администратора платформы" body="Открывается внутри tavaar.online: заявки заведений и модерация" onPress={() => router.push("/admin/applications" as never)} colors={colors} /> : null}
     {isRestaurantOwner
       ? <ActionRow icon="storefront-outline" title="Кабинет заведения" body="Открывается внутри этого приложения: меню, заказы и команда" onPress={() => router.push("/partner/dashboard" as never)} colors={colors} />
       : <><Text style={[styles.section, { color: colors.foreground }]}>Для бизнеса</Text><ActionRow icon="storefront-outline" title="Стать партнёром" body="Подключите ресторан, кафе или точку питания" onPress={() => router.push("/partner/apply" as never)} colors={colors} /></>}
