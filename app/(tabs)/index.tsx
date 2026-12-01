@@ -32,7 +32,9 @@ export default function HomeScreen() {
   const cities = trpc.restaurants.cities.useQuery();
   const availableCities = cities.data ?? [];
   const effectiveCity = selectedCity && availableCities.includes(selectedCity) ? selectedCity : (availableCities[0] ?? null);
-  const restaurants = trpc.restaurants.listPublic.useQuery(effectiveCity ? { city: effectiveCity } : undefined);
+  // Always send an object so the first batched tRPC request does not serialize
+  // an optional undefined input differently from the city-filtered request.
+  const restaurants = trpc.restaurants.listPublic.useQuery({ city: effectiveCity ?? undefined });
   const search = trpc.restaurants.search.useQuery({ query: query.trim(), city: effectiveCity ?? undefined }, { enabled: query.trim().length > 0 });
   const me = trpc.auth.me.useQuery();
   const serverFavorites = trpc.favorites.list.useQuery(undefined, { enabled: Boolean(me.data) });
