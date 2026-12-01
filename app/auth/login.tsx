@@ -6,7 +6,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
 import { requestPhoneChallengeJson } from "@/lib/auth-phone-challenge";
-import { getApiBaseUrl } from "@/constants/oauth";
+import { getApiBaseUrl, getRedirectUri } from "@/constants/oauth";
 
 type Channel = "telegram" | "max";
 
@@ -25,7 +25,7 @@ export default function LoginScreen() {
     <Text style={[styles.label, { color: colors.foreground }]}>Получить код через</Text>
     <ChannelPicker channel={channel} setChannel={setChannel} colors={colors} />
     <Pressable disabled={challenge.isPending || !valid} onPress={() => challenge.mutate({ phone: formattedPhone, channel, purpose: "login" })} style={[styles.primary, { backgroundColor: valid ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: valid ? "#FFF8F1" : colors.muted }]}>{challenge.isPending ? "Готовим ссылку…" : "Получить код"}</Text></Pressable>
-    {Platform.OS === "web" ? <Pressable onPress={() => Linking.openURL(`${getApiBaseUrl() || window.location.origin}/api/oauth/yandex/start`)} style={[styles.oauth, { borderColor: colors.border, backgroundColor: colors.surface }]}><Text style={[styles.oauthText, { color: colors.foreground }]}>Войти через Яндекс</Text></Pressable> : null}
+    <Pressable onPress={() => { const base = getApiBaseUrl() || (Platform.OS === "web" ? window.location.origin : "https://tavaar.online"); const suffix = Platform.OS === "web" ? "" : `?return_uri=${encodeURIComponent(getRedirectUri())}`; void Linking.openURL(`${base}/api/oauth/yandex/start${suffix}`); }} style={[styles.oauth, { borderColor: colors.border, backgroundColor: colors.surface }]}><Text style={[styles.oauthText, { color: colors.foreground }]}>Войти через Яндекс</Text></Pressable>
     {challenge.error ? <Text style={[styles.error, { color: colors.error }]}>{challenge.error.message}</Text> : null}
     <Pressable onPress={() => router.push("/auth/register" as never)}><Text style={[styles.secondary, { color: colors.foreground }]}>Нет аккаунта? <Text style={{ color: colors.primary }}>Зарегистрироваться</Text></Text></Pressable>
   </ScrollView></ScreenContainer>;

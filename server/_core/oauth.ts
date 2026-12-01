@@ -1,7 +1,7 @@
 import { ONE_YEAR_MS } from "../../shared/const.js";
 import type { Express, Request, Response } from "express";
 import { randomBytes } from "node:crypto";
-import { getUserByOpenId, upsertUser } from "../db";
+import { getUserByOpenId, getUserByPhone, upsertUser } from "../db";
 import {
   clearYandexOAuthState,
   currentYandexOAuthState,
@@ -11,16 +11,38 @@ import {
 } from "./cookies";
 import { sdk } from "./sdk";
 import { ENV } from "./env";
+import { mapYandexProfile, type YandexProfile } from "./yandex-profile";
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
   return typeof value === "string" ? value : undefined;
 }
 
+function allowedMobileReturnUri(value: string | undefined) {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return /^manus\d+:$/.test(url.protocol) && url.pathname === "/oauth/callback" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function mobileReturnUriFromState(state: string | undefined) {
+  if (!state?.startsWith("mobile|")) return undefined;
+  return allowedMobileReturnUri(Buffer.from(state.slice("mobile|".length), "base64url").toString("utf8"));
+}
+
 async function syncUser(userInfo: {
   openId?: string | null;
   name?: string | null;
   email?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  gender?: string | null;
+  birthDate?: string | null;
+  phone?: string | null;
+  phoneVerifiedAt?: Date | null;
   loginMethod?: string | null;
   platform?: string | null;
 }) {
@@ -32,7 +54,13 @@ async function syncUser(userInfo: {
   await upsertUser({
     openId: userInfo.openId,
     name: userInfo.name || null,
-    email: userInfo.email ?? null,
+    email: userInfo.email === undefined ? undefined : userInfo.email ?? null,
+    firstName: userInfo.firstName ?? undefined,
+    lastName: userInfo.lastName ?? undefined,
+    gender: userInfo.gender ?? undefined,
+    birthDate: userInfo.birthDate ?? undefined,
+    phone: userInfo.phone ?? undefined,
+    phoneVerifiedAt: userInfo.phoneVerifiedAt ?? undefined,
     loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
     lastSignedIn,
   });
@@ -55,6 +83,8 @@ function buildUserResponse(
         openId: string;
         name?: string | null;
         email?: string | null;
+        phone?: string | null;
+        phoneVerifiedAt?: Date | null;
         loginMethod?: string | null;
         lastSignedIn?: Date | null;
       },
@@ -64,6 +94,8 @@ function buildUserResponse(
     openId: user?.openId ?? null,
     name: user?.name ?? null,
     email: user?.email ?? null,
+    phone: (user as any)?.phone ?? null,
+    phoneVerifiedAt: (user as any)?.phoneVerifiedAt ?? null,
     loginMethod: user?.loginMethod ?? null,
     lastSignedIn: (user?.lastSignedIn ?? new Date()).toISOString(),
   };
@@ -86,11 +118,11 @@ async function exchangeYandexCode(code: string) {
   return data.access_token;
 }
 
-async function getYandexProfile(accessToken: string) {
+async function getYandexProfile(accessToken: string): Promise<YandexProfile> {
   const response = await fetch("https://login.yandex.ru/info?format=json", {
     headers: { authorization: `OAuth ${accessToken}` },
   });
-  const data = await response.json() as { id?: string | number; real_name?: string; display_name?: string; default_email?: string };
+  const data = await response.json() as YandexProfile;
   if (!response.ok || data.id == null) throw new Error("YANDEX_PROFILE_FAILED");
   return data;
 }
@@ -101,7 +133,10 @@ export function registerOAuthRoutes(app: Express) {
       res.status(503).json({ error: "Yandex OAuth is not configured" });
       return;
     }
-    const state = randomBytes(32).toString("base64url");
+    const mobileReturnUri = allowedMobileReturnUri(getQueryParam(req, "return_uri"));
+    const state = mobileReturnUri
+      ? `mobile|${Buffer.from(mobileReturnUri, "utf8").toString("base64url")}`
+      : randomBytes(32).toString("base64url");
     setYandexOAuthState(req, res, state);
     const authorizeUrl = new URL("https://oauth.yandex.ru/authorize");
     authorizeUrl.searchParams.set("response_type", "code");
@@ -120,13 +155,34 @@ export function registerOAuthRoutes(app: Express) {
       res.status(400).json({ error: "Invalid Yandex OAuth state or code" });
       return;
     }
+    const mobileReturnUri = mobileReturnUriFromState(expectedState);
     try {
       const profile = await getYandexProfile(await exchangeYandexCode(code));
+      const mapped = mapYandexProfile(profile);
       const openId = `yandex:${String(profile.id)}`;
+      const current = await getUserByOpenId(openId);
+      let phone: string | undefined = mapped.phone ?? undefined;
+      let phoneVerifiedAt: Date | undefined;
+      // Never replace an existing verified/different phone from an OAuth login.
+      if (phone && current?.phone && current.phone !== phone) phone = undefined;
+      if (phone && !current?.phone) {
+        const phoneOwner = await getUserByPhone(phone);
+        if (phoneOwner && phoneOwner.openId !== openId) phone = undefined;
+      }
+      // The status is set only when Yandex explicitly returns a verified flag.
+      if (mapped.phoneVerified && phone && (!current?.phone || current.phone === phone)) {
+        phoneVerifiedAt = current?.phoneVerifiedAt ?? new Date();
+      }
       const user = await syncUser({
         openId,
-        name: profile.display_name || profile.real_name || "Пользователь Яндекса",
-        email: profile.default_email || null,
+        name: mapped.name,
+        firstName: mapped.firstName,
+        lastName: mapped.lastName,
+        gender: mapped.gender,
+        birthDate: mapped.birthDate,
+        phone,
+        phoneVerifiedAt,
+        email: mapped.email ?? undefined,
         loginMethod: "yandex",
       });
       const sessionToken = await sdk.createSessionToken(openId, {
@@ -137,6 +193,14 @@ export function registerOAuthRoutes(app: Express) {
         ...getSessionCookieOptions(req),
         maxAge: ONE_YEAR_MS,
       });
+      if (mobileReturnUri) {
+        const userPayload = Buffer.from(JSON.stringify(buildUserResponse(user)), "utf8").toString("base64url");
+        const callbackUrl = new URL(mobileReturnUri);
+        callbackUrl.searchParams.set("sessionToken", sessionToken);
+        callbackUrl.searchParams.set("user", userPayload);
+        res.redirect(302, callbackUrl.toString());
+        return;
+      }
       res.redirect(302, "/");
     } catch {
       console.error("[OAuth] Yandex callback failed");

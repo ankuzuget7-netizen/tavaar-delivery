@@ -122,7 +122,7 @@ export const appRouter = router({
     recordAccess: superAdminProcedure.mutation(async ({ ctx }) => { await writeAuditLog({ actorUserId: ctx.user.id, action: "owner_panel.accessed", entityType: "owner_panel" }); return { recorded: true }; }),
   }),
   auth: router({
-    me: publicProcedure.query(async ({ ctx }) => ctx.user ? ({ id: ctx.user.id, openId: ctx.user.openId, name: ctx.user.name, email: ctx.user.email, emailVerifiedAt: ctx.user.emailVerifiedAt, phone: ctx.user.phone, phoneVerifiedAt: ctx.user.phoneVerifiedAt, role: ctx.user.role, loginMethod: ctx.user.loginMethod, lastSignedIn: ctx.user.lastSignedIn, access: await getUserAccessProfile(ctx.user.id) }) : null),
+    me: publicProcedure.query(async ({ ctx }) => ctx.user ? ({ id: ctx.user.id, openId: ctx.user.openId, name: ctx.user.name, firstName: ctx.user.firstName, lastName: ctx.user.lastName, gender: ctx.user.gender, birthDate: ctx.user.birthDate, email: ctx.user.email, emailVerifiedAt: ctx.user.emailVerifiedAt, phone: ctx.user.phone, phoneVerifiedAt: ctx.user.phoneVerifiedAt, role: ctx.user.role, loginMethod: ctx.user.loginMethod, lastSignedIn: ctx.user.lastSignedIn, access: await getUserAccessProfile(ctx.user.id) }) : null),
     requestPhoneChallenge: publicProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.enum(["telegram", "max"]), purpose: z.enum(["register", "login"]), name: z.string().trim().min(2).max(120).optional(), acceptTerms: z.boolean().optional(), acceptPrivacy: z.boolean().optional(), flowToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() })).mutation(async ({ input, ctx }) => {
       try {
         const result = await requestPhoneChallenge({ ...input, ipHash: hashAuthContext(requestIp(ctx.req)) });

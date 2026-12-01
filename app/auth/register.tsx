@@ -6,7 +6,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
 import { openMaxBotLink } from "@/lib/max-deep-link";
 import { requestPhoneChallengeJson } from "@/lib/auth-phone-challenge";
-import { getApiBaseUrl } from "@/constants/oauth";
+import { getApiBaseUrl, getRedirectUri } from "@/constants/oauth";
 import { formatPhone, isCompleteRussianPhone } from "./login";
 
 export default function RegisterScreen() {
@@ -34,7 +34,7 @@ export default function RegisterScreen() {
     <Consent checked={terms} onPress={() => setTerms(!terms)} text="Принимаю пользовательское соглашение" colors={colors} />
     <Consent checked={privacy} onPress={() => setPrivacy(!privacy)} text="Принимаю политику конфиденциальности" colors={colors} />
     <Pressable disabled={challenge.isPending || !valid} onPress={() => challenge.mutate({ name: name.trim(), phone: formattedPhone, channel, purpose: "register", acceptTerms: true, acceptPrivacy: true })} style={[styles.primary, { backgroundColor: valid ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: valid ? "#FFF8F1" : colors.muted }]}>{challenge.isPending ? "Готовим ссылку…" : "Продолжить"}</Text></Pressable>
-    {Platform.OS === "web" ? <Pressable onPress={() => Linking.openURL(`${getApiBaseUrl() || window.location.origin}/api/oauth/yandex/start`)} style={[styles.oauth, { borderColor: colors.border, backgroundColor: colors.surface }]}><Text style={[styles.oauthText, { color: colors.foreground }]}>Зарегистрироваться через Яндекс</Text></Pressable> : null}
+    <Pressable onPress={() => { const base = getApiBaseUrl() || (Platform.OS === "web" ? window.location.origin : "https://tavaar.online"); const suffix = Platform.OS === "web" ? "" : `?return_uri=${encodeURIComponent(getRedirectUri())}`; void Linking.openURL(`${base}/api/oauth/yandex/start${suffix}`); }} style={[styles.oauth, { borderColor: colors.border, backgroundColor: colors.surface }]}><Text style={[styles.oauthText, { color: colors.foreground }]}>Зарегистрироваться через Яндекс</Text></Pressable>
     {challenge.error ? <Text style={[styles.error, { color: colors.error }]}>{challenge.error.message}</Text> : null}
     <Pressable onPress={() => router.push("/auth/login" as never)}><Text style={[styles.secondary, { color: colors.foreground }]}>Уже есть аккаунт? <Text style={{ color: colors.primary }}>Войти</Text></Text></Pressable>
   </ScrollView></ScreenContainer>;

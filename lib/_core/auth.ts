@@ -6,6 +6,10 @@ export type User = {
   id: number;
   openId: string;
   name: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  gender?: string | null;
+  birthDate?: string | null;
   email: string | null;
   phone?: string | null;
   phoneVerifiedAt?: Date | string | null;
