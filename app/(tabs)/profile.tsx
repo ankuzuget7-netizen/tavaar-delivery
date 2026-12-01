@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useState } from "react";
 
 import { EditorialIcon, SurfaceCard } from "@/components/editorial-ui";
+import { useCustomerState } from "@/components/customer-state";
 import { ScreenContainer } from "@/components/screen-container";
 import { MobileSideMenu } from "@/components/mobile-side-menu";
 import { useColors } from "@/hooks/use-colors";
@@ -15,7 +16,8 @@ export default function ProfileScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const me = trpc.auth.me.useQuery();
   const profile = trpc.auth.profile.useQuery(undefined, { enabled: Boolean(me.data) });
-  const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await Auth.removeSessionToken(); await Auth.clearUserInfo(); void me.refetch(); } });
+  const { clearCart } = useCustomerState();
+  const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { clearCart(); await Auth.removeSessionToken(); await Auth.clearUserInfo(); void me.refetch(); } });
   if (!me.data) return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><View style={styles.locked}><EditorialIcon name="person-outline" size={32} /><Text style={[styles.lockTitle, { color: colors.foreground }]}>Ваш личный кабинет</Text><Text style={[styles.lockBody, { color: colors.muted }]}>Войдите по номеру телефона, чтобы открыть профиль, адреса, избранное и историю заказов.</Text><Pressable onPress={() => router.push("/auth/login" as never)} style={[styles.primary, { backgroundColor: colors.primary }]}><Text style={styles.primaryText}>Войти по телефону</Text></Pressable><Pressable onPress={() => router.push("/auth/register" as never)}><Text style={[styles.link, { color: colors.primary }]}>Создать аккаунт</Text></Pressable><Pressable onPress={() => router.push("/partner/apply" as never)}><Text style={[styles.link, { color: colors.primary }]}>Стать партнёром</Text></Pressable></View></ScreenContainer>;
   const user = profile.data ?? me.data;
   const verified = Boolean((user as { phoneVerifiedAt?: Date | null }).phoneVerifiedAt);

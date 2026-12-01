@@ -1,8 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useColors } from "@/hooks/use-colors";
+import { GUEST_SESSION_KEY, LEGACY_CART_KEY, getCartStorageKey, getGuestCartScope, getUserCartScope, shouldDiscardGuestCartOnScopeChange } from "@/lib/cart-scope";
+import { trpc } from "@/lib/trpc";
 
 export type CartItem = {
   menuItemId: number;
@@ -37,45 +39,114 @@ type CustomerState = {
 };
 
 const CustomerStateContext = createContext<CustomerState | null>(null);
-const CART_KEY = "akdovurak.cart.v1";
 const FAVORITES_KEY = "akdovurak.favorites.v1";
 const CITY_KEY = "akdovurak.city.v1";
 
+function createGuestSessionId() {
+  return `guest-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+}
+
 export function CustomerStateProvider({ children }: PropsWithChildren) {
   const colors = useColors();
+  const me = trpc.auth.me.useQuery();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [favorites, setFavorites] = useState<number[]>([]);
   const [selectedCity, setSelectedCityState] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [cartScope, setCartScope] = useState<string | null>(null);
   const [pendingItem, setPendingItem] = useState<CartItem | null>(null);
   const cartRef = useRef<CartItem[]>([]);
+  const previousScopeRef = useRef<string | null>(null);
 
   useEffect(() => {
-    Promise.all([AsyncStorage.getItem(CART_KEY), AsyncStorage.getItem(FAVORITES_KEY), AsyncStorage.getItem(CITY_KEY)]).then(([savedCart, savedFavorites, savedCity]) => {
-      try {
-        if (savedCart) {
-          const restored = JSON.parse(savedCart);
-          if (Array.isArray(restored)) {
-            const restaurantId = Number(restored[0]?.restaurantId);
-            const normalized = Number.isInteger(restaurantId) && restaurantId > 0
-              ? restored.filter((item) => item && Number(item.restaurantId) === restaurantId)
-              : [];
-            cartRef.current = normalized;
-            setCart(normalized);
-          }
-        }
-      } catch { setCart([]); }
+    // Never migrate the old global cart: it has no identity boundary and may
+    // contain another user's data. Removing it is the safe one-time upgrade.
+    void AsyncStorage.removeItem(LEGACY_CART_KEY);
+    Promise.all([AsyncStorage.getItem(FAVORITES_KEY), AsyncStorage.getItem(CITY_KEY)]).then(([savedFavorites, savedCity]) => {
       try { if (savedFavorites) setFavorites(JSON.parse(savedFavorites)); } catch { setFavorites([]); }
       if (savedCity) setSelectedCityState(savedCity);
-      setHydrated(true);
-    }).catch(() => setHydrated(true));
+    }).catch(() => undefined);
   }, []);
 
-  useEffect(() => { if (hydrated) void AsyncStorage.setItem(CART_KEY, JSON.stringify(cart)); }, [cart, hydrated]);
+  // An auth query must resolve before a cart scope is selected. In particular,
+  // an auth/network error must not be treated as a guest and expose a user's cart.
+  useEffect(() => {
+    if (!me.isSuccess) return;
+    if (me.data) {
+      setCartScope(getUserCartScope(me.data.id));
+      return;
+    }
+
+    let cancelled = false;
+    const resolveGuestScope = async () => {
+      let guestId: string | null = null;
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        guestId = window.sessionStorage.getItem(GUEST_SESSION_KEY);
+        if (!guestId) {
+          guestId = createGuestSessionId();
+          window.sessionStorage.setItem(GUEST_SESSION_KEY, guestId);
+        }
+      } else {
+        guestId = await AsyncStorage.getItem(GUEST_SESSION_KEY);
+        if (!guestId) {
+          guestId = createGuestSessionId();
+          await AsyncStorage.setItem(GUEST_SESSION_KEY, guestId);
+        }
+      }
+      if (!cancelled) setCartScope(getGuestCartScope(guestId));
+    };
+    void resolveGuestScope();
+    return () => { cancelled = true; };
+  }, [me.data, me.isSuccess]);
+
+  useEffect(() => {
+    if (!cartScope) {
+      cartRef.current = [];
+      setCart([]);
+      setHydrated(false);
+      return;
+    }
+
+    let cancelled = false;
+    const previousScope = previousScopeRef.current;
+    const scopeChanged = previousScope !== null && previousScope !== cartScope;
+    previousScopeRef.current = cartScope;
+    setHydrated(false);
+    setPendingItem(null);
+
+    const loadScopedCart = async () => {
+      const key = getCartStorageKey(cartScope);
+      // On logout, discard any pre-login guest cart instead of exposing it
+      // after the authenticated cart is cleared.
+      if (scopeChanged && shouldDiscardGuestCartOnScopeChange(previousScope, cartScope)) {
+        await AsyncStorage.removeItem(key);
+      }
+      const savedCart = await AsyncStorage.getItem(key);
+      if (cancelled) return;
+      let normalized: CartItem[] = [];
+      try {
+        const restored = savedCart ? JSON.parse(savedCart) : [];
+        if (Array.isArray(restored)) {
+          const restaurantId = Number(restored[0]?.restaurantId);
+          normalized = Number.isInteger(restaurantId) && restaurantId > 0
+            ? restored.filter((item) => item && Number(item.restaurantId) === restaurantId)
+            : [];
+        }
+      } catch { normalized = []; }
+      cartRef.current = normalized;
+      setCart(normalized);
+      setHydrated(true);
+    };
+    void loadScopedCart().catch(() => { if (!cancelled) setHydrated(true); });
+    return () => { cancelled = true; };
+  }, [cartScope]);
+
+  useEffect(() => { if (hydrated && cartScope) void AsyncStorage.setItem(getCartStorageKey(cartScope), JSON.stringify(cart)); }, [cart, cartScope, hydrated]);
   useEffect(() => { if (hydrated) void AsyncStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites)); }, [favorites, hydrated]);
   useEffect(() => { if (hydrated) { if (selectedCity) void AsyncStorage.setItem(CITY_KEY, selectedCity); else void AsyncStorage.removeItem(CITY_KEY); } }, [selectedCity, hydrated]);
 
   const addToCart = useCallback((item: CartItem) => {
+    if (!hydrated || !cartScope) return;
     const current = cartRef.current;
     if (current.length > 0 && current[0].restaurantId !== item.restaurantId) {
       setPendingItem(item);
@@ -87,7 +158,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
       : [...current, item];
     cartRef.current = next;
     setCart(next);
-  }, []);
+  }, [cartScope, hydrated]);
 
   useEffect(() => { cartRef.current = cart; }, [cart]);
 
@@ -113,9 +184,9 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     hydrated,
     addToCart,
     setCartItemImage,
-    setCartQuantity: (menuItemId, quantity) => setCart((current) => quantity <= 0 ? current.filter((item) => item.menuItemId !== menuItemId) : current.map((item) => item.menuItemId === menuItemId ? { ...item, quantity: Math.min(99, quantity) } : item)),
-    removeFromCart: (menuItemId) => setCart((current) => current.filter((item) => item.menuItemId !== menuItemId)),
-    clearCart: () => setCart([]),
+    setCartQuantity: (menuItemId, quantity) => setCart((current) => { const next = quantity <= 0 ? current.filter((item) => item.menuItemId !== menuItemId) : current.map((item) => item.menuItemId === menuItemId ? { ...item, quantity: Math.min(99, quantity) } : item); cartRef.current = next; return next; }),
+    removeFromCart: (menuItemId) => setCart((current) => { const next = current.filter((item) => item.menuItemId !== menuItemId); cartRef.current = next; return next; }),
+    clearCart: () => { cartRef.current = []; setCart([]); },
     toggleFavorite: (restaurantId) => setFavorites((current) => current.includes(restaurantId) ? current.filter((id) => id !== restaurantId) : [...current, restaurantId]),
     replaceFavorites: (restaurantIds) => setFavorites(Array.from(new Set(restaurantIds))),
     setSelectedCity: setSelectedCityState,
