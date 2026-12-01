@@ -24,6 +24,9 @@
         "buildType": "app-bundle"
       }
     },
+    "production": {
+      "extends": "android-store"
+    },
     "ios-store": {
       "distribution": "store",
       "ios": {
