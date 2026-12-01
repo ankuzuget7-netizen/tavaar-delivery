@@ -92,3 +92,32 @@ export function setPhoneFlowCookie(req: Request, res: import("express").Response
 export function clearPhoneFlowCookie(req: Request, res: import("express").Response) {
   res.clearCookie(PHONE_FLOW_COOKIE, { ...getSessionCookieOptions(req), maxAge: -1 });
 }
+
+export const YANDEX_OAUTH_STATE_COOKIE = "tavaar_yandex_oauth_state";
+
+export function currentYandexOAuthState(req: Request): string | undefined {
+  if (!req.headers.cookie) return undefined;
+  return parseCookieHeader(req.headers.cookie)[YANDEX_OAUTH_STATE_COOKIE];
+}
+
+export function setYandexOAuthState(req: Request, res: import("express").Response, value: string) {
+  const secure = isSecureRequest(req);
+  res.cookie(YANDEX_OAUTH_STATE_COOKIE, value, {
+    httpOnly: true,
+    path: "/",
+    sameSite: "lax",
+    secure,
+    maxAge: 10 * 60 * 1000,
+  });
+}
+
+export function clearYandexOAuthState(req: Request, res: import("express").Response) {
+  const secure = isSecureRequest(req);
+  res.clearCookie(YANDEX_OAUTH_STATE_COOKIE, {
+    httpOnly: true,
+    path: "/",
+    sameSite: "lax",
+    secure,
+    maxAge: -1,
+  });
+}

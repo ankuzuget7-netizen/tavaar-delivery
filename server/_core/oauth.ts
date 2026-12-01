@@ -1,9 +1,13 @@
 import { ONE_YEAR_MS } from "../../shared/const.js";
 import type { Express, Request, Response } from "express";
+import { randomBytes } from "node:crypto";
 import { getUserByOpenId, upsertUser } from "../db";
 import {
+  clearYandexOAuthState,
+  currentYandexOAuthState,
   getSessionCookieName,
   getSessionCookieOptions,
+  setYandexOAuthState,
 } from "./cookies";
 import { sdk } from "./sdk";
 import { ENV } from "./env";
@@ -65,7 +69,81 @@ function buildUserResponse(
   };
 }
 
+async function exchangeYandexCode(code: string) {
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    client_id: ENV.yandexClientId,
+    client_secret: ENV.yandexClientSecret,
+  });
+  const response = await fetch("https://oauth.yandex.ru/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body,
+  });
+  const data = await response.json() as { access_token?: string };
+  if (!response.ok || !data.access_token) throw new Error("YANDEX_TOKEN_EXCHANGE_FAILED");
+  return data.access_token;
+}
+
+async function getYandexProfile(accessToken: string) {
+  const response = await fetch("https://login.yandex.ru/info?format=json", {
+    headers: { authorization: `OAuth ${accessToken}` },
+  });
+  const data = await response.json() as { id?: string | number; real_name?: string; display_name?: string; default_email?: string };
+  if (!response.ok || data.id == null) throw new Error("YANDEX_PROFILE_FAILED");
+  return data;
+}
+
 export function registerOAuthRoutes(app: Express) {
+  app.get("/api/oauth/yandex/start", (req: Request, res: Response) => {
+    if (!ENV.yandexClientId || !ENV.yandexClientSecret) {
+      res.status(503).json({ error: "Yandex OAuth is not configured" });
+      return;
+    }
+    const state = randomBytes(32).toString("base64url");
+    setYandexOAuthState(req, res, state);
+    const authorizeUrl = new URL("https://oauth.yandex.ru/authorize");
+    authorizeUrl.searchParams.set("response_type", "code");
+    authorizeUrl.searchParams.set("client_id", ENV.yandexClientId);
+    authorizeUrl.searchParams.set("redirect_uri", ENV.yandexRedirectUri);
+    authorizeUrl.searchParams.set("state", state);
+    res.redirect(302, authorizeUrl.toString());
+  });
+
+  app.get("/api/oauth/yandex/callback", async (req: Request, res: Response) => {
+    const code = getQueryParam(req, "code");
+    const state = getQueryParam(req, "state");
+    const expectedState = currentYandexOAuthState(req);
+    clearYandexOAuthState(req, res);
+    if (!ENV.yandexClientId || !ENV.yandexClientSecret || !code || !state || !expectedState || state !== expectedState) {
+      res.status(400).json({ error: "Invalid Yandex OAuth state or code" });
+      return;
+    }
+    try {
+      const profile = await getYandexProfile(await exchangeYandexCode(code));
+      const openId = `yandex:${String(profile.id)}`;
+      const user = await syncUser({
+        openId,
+        name: profile.display_name || profile.real_name || "Пользователь Яндекса",
+        email: profile.default_email || null,
+        loginMethod: "yandex",
+      });
+      const sessionToken = await sdk.createSessionToken(openId, {
+        name: user.name || profile.display_name || "",
+        expiresInMs: ONE_YEAR_MS,
+      });
+      res.cookie(getSessionCookieName(req), sessionToken, {
+        ...getSessionCookieOptions(req),
+        maxAge: ONE_YEAR_MS,
+      });
+      res.redirect(302, "/");
+    } catch {
+      console.error("[OAuth] Yandex callback failed");
+      res.status(502).json({ error: "Yandex OAuth callback failed" });
+    }
+  });
+
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     if (!ENV.usesManusOAuth) {
       res.status(503).json({ error: "Manus OAuth is disabled in standalone mode" });

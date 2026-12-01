@@ -1,10 +1,12 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import * as Linking from "expo-linking";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
 import { requestPhoneChallengeJson } from "@/lib/auth-phone-challenge";
+import { getApiBaseUrl } from "@/constants/oauth";
 
 type Channel = "telegram" | "max";
 
@@ -23,6 +25,7 @@ export default function LoginScreen() {
     <Text style={[styles.label, { color: colors.foreground }]}>Получить код через</Text>
     <ChannelPicker channel={channel} setChannel={setChannel} colors={colors} />
     <Pressable disabled={challenge.isPending || !valid} onPress={() => challenge.mutate({ phone: formattedPhone, channel, purpose: "login" })} style={[styles.primary, { backgroundColor: valid ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: valid ? "#FFF8F1" : colors.muted }]}>{challenge.isPending ? "Готовим ссылку…" : "Получить код"}</Text></Pressable>
+    {Platform.OS === "web" ? <Pressable onPress={() => Linking.openURL(`${getApiBaseUrl() || window.location.origin}/api/oauth/yandex/start`)} style={[styles.oauth, { borderColor: colors.border, backgroundColor: colors.surface }]}><Text style={[styles.oauthText, { color: colors.foreground }]}>Войти через Яндекс</Text></Pressable> : null}
     {challenge.error ? <Text style={[styles.error, { color: colors.error }]}>{challenge.error.message}</Text> : null}
     <Pressable onPress={() => router.push("/auth/register" as never)}><Text style={[styles.secondary, { color: colors.foreground }]}>Нет аккаунта? <Text style={{ color: colors.primary }}>Зарегистрироваться</Text></Text></Pressable>
   </ScrollView></ScreenContainer>;
@@ -42,4 +45,4 @@ export function isCompleteRussianPhone(value: string) {
 
 function Field({ label, colors, ...props }: { label: string; colors: ReturnType<typeof useColors> } & React.ComponentProps<typeof TextInput>) { return <View style={styles.field}><Text style={[styles.label, { color: colors.foreground }]}>{label}</Text><TextInput {...props} placeholderTextColor={colors.muted} style={[styles.input, { color: colors.foreground, backgroundColor: colors.surface, borderColor: colors.border }]} /></View>; }
 function ChannelPicker({ channel, setChannel, colors }: { channel: Channel; setChannel: (value: Channel) => void; colors: ReturnType<typeof useColors> }) { return <View style={styles.channels}>{([ ["telegram", "Telegram"], ["max", "MAX"] ] as const).map(([value, label]) => <Pressable key={value} onPress={() => setChannel(value)} style={[styles.channel, { borderColor: channel === value ? colors.primary : colors.border, backgroundColor: channel === value ? colors.primary + "12" : colors.surface }]}><Text style={[styles.channelText, { color: channel === value ? colors.primary : colors.foreground }]}>{label}</Text></Pressable>)}</View>; }
-const styles = StyleSheet.create({ screen: { flex: 1 }, content: { padding: 22, gap: 13, justifyContent: "center", flexGrow: 1 }, eyebrow: { fontSize: 11, fontWeight: "800", letterSpacing: 1.5 }, title: { fontSize: 31, fontWeight: "800" }, body: { fontSize: 14, lineHeight: 21, marginBottom: 8 }, field: { gap: 6 }, label: { fontSize: 13, fontWeight: "800" }, input: { minHeight: 48, borderWidth: 1, borderRadius: 13, paddingHorizontal: 13, fontSize: 15 }, channels: { flexDirection: "row", gap: 10 }, channel: { flex: 1, minHeight: 46, borderRadius: 13, borderWidth: 1, alignItems: "center", justifyContent: "center" }, channelText: { fontSize: 14, fontWeight: "800" }, primary: { minHeight: 50, borderRadius: 14, alignItems: "center", justifyContent: "center", marginTop: 5 }, primaryText: { fontSize: 14, fontWeight: "800" }, error: { fontSize: 12, lineHeight: 18 }, secondary: { textAlign: "center", fontSize: 13, fontWeight: "700", marginTop: 8 } });
+const styles = StyleSheet.create({ screen: { flex: 1 }, content: { padding: 22, gap: 13, justifyContent: "center", flexGrow: 1 }, eyebrow: { fontSize: 11, fontWeight: "800", letterSpacing: 1.5 }, title: { fontSize: 31, fontWeight: "800" }, body: { fontSize: 14, lineHeight: 21, marginBottom: 8 }, field: { gap: 6 }, label: { fontSize: 13, fontWeight: "800" }, input: { minHeight: 48, borderWidth: 1, borderRadius: 13, paddingHorizontal: 13, fontSize: 15 }, channels: { flexDirection: "row", gap: 10 }, channel: { flex: 1, minHeight: 46, borderRadius: 13, borderWidth: 1, alignItems: "center", justifyContent: "center" }, channelText: { fontSize: 14, fontWeight: "800" }, primary: { minHeight: 50, borderRadius: 14, alignItems: "center", justifyContent: "center", marginTop: 5 }, primaryText: { fontSize: 14, fontWeight: "800" }, oauth: { minHeight: 50, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center" }, oauthText: { fontSize: 14, fontWeight: "800" }, error: { fontSize: 12, lineHeight: 18 }, secondary: { textAlign: "center", fontSize: 13, fontWeight: "700", marginTop: 8 } });
