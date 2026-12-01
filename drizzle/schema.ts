@@ -458,3 +458,51 @@ export const favoriteMenuItems = mysqlTable("favorite_menu_items", {
   menuItemId: int("menuItemId").notNull().references(() => menuItems.id),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, (table) => ({ userMenuItem: uniqueIndex("favorite_menu_items_user_menu_item").on(table.userId, table.menuItemId) }));
+
+
+export const stories = mysqlTable("stories", {
+  id: int("id").autoincrement().primaryKey(),
+  title: varchar("title", { length: 160 }).notNull(),
+  description: text("description"),
+  ctaLabel: varchar("ctaLabel", { length: 80 }),
+  ctaUrl: varchar("ctaUrl", { length: 500 }),
+  status: mysqlEnum("status", ["draft", "published", "archived"]).default("draft").notNull(),
+  startsAt: timestamp("startsAt"),
+  endsAt: timestamp("endsAt"),
+  sortOrder: int("sortOrder").default(0).notNull(),
+  createdByUserId: int("createdByUserId").notNull().references(() => users.id),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type Story = typeof stories.$inferSelect;
+export type InsertStory = typeof stories.$inferInsert;
+
+export const storySlides = mysqlTable("story_slides", {
+  id: int("id").autoincrement().primaryKey(),
+  storyId: int("storyId").notNull().references(() => stories.id, { onDelete: "cascade" }),
+  sortOrder: int("sortOrder").default(0).notNull(),
+  mediaKind: mysqlEnum("mediaKind", ["image", "video"]).default("image").notNull(),
+  contentType: varchar("contentType", { length: 80 }).notNull(),
+  storageKey: varchar("storageKey", { length: 500 }).notNull(),
+  mediaUrl: varchar("mediaUrl", { length: 600 }).notNull(),
+  caption: varchar("caption", { length: 500 }),
+  durationMs: int("durationMs").default(5000).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type StorySlide = typeof storySlides.$inferSelect;
+export type InsertStorySlide = typeof storySlides.$inferInsert;
+
+export const storyViews = mysqlTable("story_views", {
+  id: int("id").autoincrement().primaryKey(),
+  storyId: int("storyId").notNull().references(() => stories.id, { onDelete: "cascade" }),
+  slideId: int("slideId").references(() => storySlides.id, { onDelete: "set null" }),
+  userId: int("userId").references(() => users.id, { onDelete: "set null" }),
+  viewerKey: varchar("viewerKey", { length: 128 }),
+  viewedAt: timestamp("viewedAt").defaultNow().notNull(),
+});
+
+export type StoryView = typeof storyViews.$inferSelect;
+export type InsertStoryView = typeof storyViews.$inferInsert;
