@@ -20,6 +20,7 @@
     "android-store": {
       "distribution": "store",
       "android": {
+        "image": "latest",
         "buildType": "app-bundle"
       }
     },
