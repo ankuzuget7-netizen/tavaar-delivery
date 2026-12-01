@@ -235,6 +235,25 @@ export const paymentEvents = mysqlTable("payment_events", {
 
 export type PaymentEvent = typeof paymentEvents.$inferSelect;
 
+/** Immutable financial postings derived from an order/payment lifecycle. Amounts are signed kopecks. */
+export const financialLedger = mysqlTable("financial_ledger", {
+  id: int("id").autoincrement().primaryKey(),
+  orderId: int("orderId").notNull().references(() => orders.id),
+  restaurantId: int("restaurantId").notNull().references(() => restaurants.id),
+  account: mysqlEnum("account", ["restaurant", "platform"]).notNull(),
+  type: mysqlEnum("type", ["order_revenue", "platform_commission", "refund", "payout", "adjustment"]).notNull(),
+  amountKopecks: int("amountKopecks").notNull(),
+  status: mysqlEnum("status", ["pending", "posted", "voided"]).default("pending").notNull(),
+  currency: varchar("currency", { length: 3 }).default("RUB").notNull(),
+  sourceKey: varchar("sourceKey", { length: 160 }).notNull().unique(),
+  description: varchar("description", { length: 500 }),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type FinancialLedgerEntry = typeof financialLedger.$inferSelect;
+export type InsertFinancialLedgerEntry = typeof financialLedger.$inferInsert;
+
 export const orderItems = mysqlTable("order_items", {
   id: int("id").autoincrement().primaryKey(),
   orderId: int("orderId").notNull().references(() => orders.id),

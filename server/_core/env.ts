@@ -22,6 +22,10 @@ export const ENV = {
   paymentWebhookSecret: process.env.PAYMENT_WEBHOOK_SECRET ?? "",
   paymentApiUrl: process.env.PAYMENT_API_URL ?? "",
   paymentCallbackUrl: process.env.PAYMENT_CALLBACK_URL ?? "",
+  platformCommissionBps: (() => {
+    const value = Number.parseInt(process.env.PLATFORM_COMMISSION_BPS ?? "0", 10);
+    return Number.isInteger(value) && value >= 0 && value <= 10_000 ? value : 0;
+  })(),
 };
 
 if (ENV.isProduction) {

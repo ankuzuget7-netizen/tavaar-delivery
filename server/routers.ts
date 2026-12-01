@@ -13,6 +13,8 @@ import {
   updateOwnerMenuItem,
   deleteOwnerMenuItem,
   getRestaurantOwnerSummary,
+  getRestaurantFinancialSummary,
+  listPlatformFinancialSummaries,
   listOwnerTeam,
   addOwnerAdministrator,
   deleteOwnerAdministrator,
@@ -84,6 +86,7 @@ import {
 import { getPhoneChallengeStatus, requestPhoneChallenge, verifyPhoneChallenge } from "./phone-auth";
 import type { PhoneChannel } from "./_core/bots";
 import { createOwnerCategory, deleteOwnerCategory, getOwnerOverview, listOwnerAuditLogs, listOwnerCategories, listOwnerOrders, listOwnerRestaurants, listOwnerUsers, updateOwnerCategory, updateOwnerRestaurant, writeAuditLog } from "./owner-admin";
+import { ledgerCommissionRateBps } from "./ledger";
 
 async function createPhoneSession(ctx: Pick<TrpcContext, "req" | "res">, user: any) {
   const sessionToken = await sdk.createSessionToken(user.openId, { name: user.name || "", authVersion: user.authVersion });
@@ -103,6 +106,7 @@ export const appRouter = router({
     users: superAdminProcedure.query(() => listOwnerUsers()),
     orders: superAdminProcedure.query(() => listOwnerOrders()),
     restaurants: superAdminProcedure.query(() => listOwnerRestaurants()),
+    financials: superAdminProcedure.query(async () => ({ commissionRateBps: ledgerCommissionRateBps(), restaurants: await listPlatformFinancialSummaries() })),
     updateRestaurant: superAdminProcedure.input(z.object({ id: z.number().int().positive(), name: z.string().trim().min(2).max(160), type: z.string().trim().min(1).max(80), address: z.string().trim().min(2).max(240), phone: z.string().trim().min(3).max(32), description: z.string().trim().max(5000).optional(), status: z.enum(["active", "suspended", "blocked"]) })).mutation(async ({ ctx, input }) => { const result = await updateOwnerRestaurant(input); await writeAuditLog({ actorUserId: ctx.user.id, action: "restaurant.updated", entityType: "restaurant", entityId: input.id, metadata: { status: input.status } }); return result; }),
     categories: superAdminProcedure.input(z.object({ restaurantId: z.number().int().positive().optional() }).optional()).query(({ input }) => listOwnerCategories(input?.restaurantId)),
     createCategory: superAdminProcedure.input(z.object({ restaurantId: z.number().int().positive(), name: z.string().trim().min(1).max(120), sortOrder: z.number().int().min(0).max(100000).optional() })).mutation(async ({ ctx, input }) => { const result = await createOwnerCategory(input); await writeAuditLog({ actorUserId: ctx.user.id, action: "menu_category.created", entityType: "menu_category", entityId: result.id, metadata: { restaurantId: input.restaurantId } }); return result; }),
@@ -447,6 +451,10 @@ export const appRouter = router({
     summary: protectedProcedure.query(async ({ ctx }) => {
       try { return await getRestaurantOwnerSummary(ctx.user.id); }
       catch (error) { if (error instanceof Error && error.message === "OWNER_RESTAURANT_NOT_FOUND") throw new TRPCError({ code: "FORBIDDEN", message: "Нет доступа к сводке заведения." }); throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось загрузить сводку." }); }
+    }),
+    financials: protectedProcedure.query(async ({ ctx }) => {
+      try { return { commissionRateBps: ledgerCommissionRateBps(), ...(await getRestaurantFinancialSummary(ctx.user.id)) }; }
+      catch (error) { if (error instanceof Error && error.message === "OWNER_RESTAURANT_NOT_FOUND") throw new TRPCError({ code: "FORBIDDEN", message: "Нет доступа к финансам заведения." }); throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось загрузить финансовую сводку." }); }
     }),
     team: protectedProcedure.query(async ({ ctx }) => {
       try { return await listOwnerTeam(ctx.user.id); }

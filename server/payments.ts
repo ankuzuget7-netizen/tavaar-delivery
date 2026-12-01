@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { ENV } from "./_core/env";
 import { getDb } from "./db";
 import { orders, paymentEvents, payments } from "../drizzle/schema";
+import { syncOrderLedger } from "./ledger";
 
 export type PaymentStatus = "pending" | "authorized" | "paid" | "failed" | "cancelled" | "refunded";
 
@@ -79,7 +80,7 @@ export async function createCustomerPaymentIntent(userId: number, orderId: numbe
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const adapter = getPaymentAdapter();
   const result = await db.transaction(async (tx) => {
-    const [order] = await tx.select({ id: orders.id, customerId: orders.customerId, restaurantId: orders.restaurantId, totalKopecks: orders.totalKopecks, paymentMethod: orders.paymentMethod }).from(orders).where(eq(orders.id, orderId)).limit(1);
+    const [order] = await tx.select({ id: orders.id, customerId: orders.customerId, restaurantId: orders.restaurantId, totalKopecks: orders.totalKopecks, deliveryFeeKopecks: orders.deliveryFeeKopecks, paymentMethod: orders.paymentMethod }).from(orders).where(eq(orders.id, orderId)).limit(1);
     if (!order || order.customerId !== userId) throw new Error("ORDER_NOT_FOUND");
     if (order.paymentMethod !== "online") throw new Error("ONLINE_PAYMENT_NOT_SELECTED");
     const [existing] = await tx.select().from(payments).where(eq(payments.idempotencyKey, idempotencyKey)).limit(1);
@@ -91,6 +92,7 @@ export async function createCustomerPaymentIntent(userId: number, orderId: numbe
     const paymentId = Number(inserted.insertId);
     const [payment] = await tx.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
     if (!payment) throw new Error("PAYMENT_RECORD_CREATE_FAILED");
+    await syncOrderLedger(tx, { ...order, paymentStatus: "pending", status: "placed", deliveryFeeKopecks: order.deliveryFeeKopecks });
     await tx.update(orders).set({ paymentStatus: "pending" }).where(eq(orders.id, order.id));
     return { order, payment, replayed: false };
   });
@@ -142,7 +144,7 @@ export async function processPaymentWebhook(rawPayload: string, signature?: stri
     const [existingEvent] = await tx.select({ id: paymentEvents.id }).from(paymentEvents).where(and(eq(paymentEvents.provider, adapter.provider), eq(paymentEvents.providerEventId, event.eventId))).limit(1);
     if (existingEvent) return { accepted: true, duplicate: true };
 
-    const [order] = await tx.select({ id: orders.id, restaurantId: orders.restaurantId, totalKopecks: orders.totalKopecks, paymentMethod: orders.paymentMethod, paymentStatus: orders.paymentStatus }).from(orders).where(eq(orders.id, event.orderId)).limit(1);
+    const [order] = await tx.select({ id: orders.id, restaurantId: orders.restaurantId, totalKopecks: orders.totalKopecks, deliveryFeeKopecks: orders.deliveryFeeKopecks, paymentMethod: orders.paymentMethod, paymentStatus: orders.paymentStatus, status: orders.status }).from(orders).where(eq(orders.id, event.orderId)).limit(1);
     if (!order || order.restaurantId !== event.restaurantId || order.paymentMethod !== "online" || order.totalKopecks !== event.amountKopecks) throw new Error("PAYMENT_ORDER_MISMATCH");
 
     const [payment] = await tx.select().from(payments).where(and(eq(payments.orderId, event.orderId), eq(payments.restaurantId, event.restaurantId))).limit(1);
@@ -154,6 +156,7 @@ export async function processPaymentWebhook(rawPayload: string, signature?: stri
     if (nextRank >= currentRank || event.status === "refunded") {
       await tx.update(payments).set({ providerPaymentId: event.providerPaymentId, status: event.status, rawMetadata: rawPayload, paidAt: event.status === "paid" ? new Date() : payment.paidAt }).where(eq(payments.id, payment.id));
       await tx.update(orders).set({ paymentStatus: event.status }).where(eq(orders.id, order.id));
+      await syncOrderLedger(tx, { ...order, paymentStatus: event.status });
     }
     return { accepted: true, duplicate: false, orderId: order.id, status: event.status };
   });

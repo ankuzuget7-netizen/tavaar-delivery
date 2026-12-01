@@ -21,12 +21,14 @@ import {
   restaurantMembers,
   restaurants,
   users,
+  financialLedger,
 } from "../drizzle/schema";
 import { broadcastToUser, sendExpoPushNotifications } from "./_core/realtime";
 import { ENV } from "./_core/env";
 import { storagePut } from "./storage";
 import { RESTAURANT_OPERATOR_ROLES } from "./membership-policy";
 import { assertTeamRoleAvailable, normalizeTeamPhone } from "./team-policy";
+import { getPostedLedgerEntries, summarizeLedger, syncOrderLedger } from "./ledger";
 
 const NEW_ORDER_NOTIFICATION_TITLE = "Новый заказ";
 
@@ -517,12 +519,14 @@ export async function getRestaurantOwnerSummary(userId: number) {
   const db = await getDb();
   const restaurantId = await getOwnedRestaurantId(db, userId);
   const ownerOrders = await db!.select({ id: orders.id, status: orders.status, totalKopecks: orders.totalKopecks, createdAt: orders.createdAt }).from(orders).where(eq(orders.restaurantId, restaurantId)).orderBy(desc(orders.createdAt));
+  const ledgerEntries = await getPostedLedgerEntries(db, restaurantId);
+  const ledgerSummary = summarizeLedger(ledgerEntries);
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Krasnoyarsk", year: "numeric", month: "2-digit", day: "2-digit" });
   const today = day.format(new Date());
   const todayOrders = ownerOrders.filter((order) => day.format(new Date(order.createdAt)) === today);
   const completedStatuses = new Set(["delivered", "completed"]);
   const completed = ownerOrders.filter((order) => completedStatuses.has(order.status));
-  return { totalOrders: ownerOrders.length, todayOrders: todayOrders.length, newOrders: ownerOrders.filter((order) => order.status === "placed").length, completedOrders: completed.length, todayRevenueKopecks: todayOrders.filter((order) => completedStatuses.has(order.status)).reduce((sum, order) => sum + order.totalKopecks, 0), totalRevenueKopecks: completed.reduce((sum, order) => sum + order.totalKopecks, 0) };
+  return { totalOrders: ownerOrders.length, todayOrders: todayOrders.length, newOrders: ownerOrders.filter((order) => order.status === "placed").length, completedOrders: completed.length, todayRevenueKopecks: ledgerEntries.filter((entry: typeof financialLedger.$inferSelect) => day.format(new Date(entry.createdAt)) === today).reduce((sum: number, entry: typeof financialLedger.$inferSelect) => sum + (entry.account === "restaurant" ? entry.amountKopecks : 0), 0), totalRevenueKopecks: ledgerSummary.restaurantPayableKopecks, ledger: ledgerSummary };
 }
 
 export async function upsertOwnerHours(userId: number, input: { dayOfWeek: number; startTime: string; endTime: string; isClosed: boolean }) {
@@ -697,6 +701,7 @@ export async function createCustomerOrder(userId: number, input: {
     await tx.insert(orderItems).values(lines.map((line) => ({ orderId, ...line })));
     if (promo) { await tx.update(promoCodes).set({ usageCount: sql`${promoCodes.usageCount} + 1` }).where(eq(promoCodes.id, promo.id)); await tx.insert(promoCodeUsages).values({ promoCodeId: promo.id, restaurantId: input.restaurantId, orderId, customerId: userId, discountKopecks: promoDiscountKopecks }); }
     await tx.insert(orderStatusHistory).values({ orderId, status: "placed", changedByUserId: userId, reason: "Заказ оформлен клиентом" });
+    await syncOrderLedger(tx, { id: orderId, restaurantId: input.restaurantId, totalKopecks, deliveryFeeKopecks, paymentMethod: input.paymentMethod, paymentStatus: "not_required", status: "placed" });
     const owners = await tx.select({ userId: restaurantMembers.userId }).from(restaurantMembers).where(and(eq(restaurantMembers.restaurantId, input.restaurantId), inArray(restaurantMembers.role, ["owner", "manager"])));
     if (owners.length > 0) await tx.insert(notifications).values(owners.map((owner) => ({ userId: owner.userId, restaurantId: input.restaurantId, orderId, type: "new_order" as const, title: NEW_ORDER_NOTIFICATION_TITLE, body: `Заказ #${orderId} на ${(totalKopecks / 100).toFixed(2)} ₽ ожидает подтверждения.` })));
     const ownerTokens = owners.length ? await tx.select({ token: pushTokens.token }).from(pushTokens).where(and(inArray(pushTokens.userId, owners.map((owner) => owner.userId)), eq(pushTokens.active, 1))) : [];
@@ -737,6 +742,7 @@ export async function cancelCustomerOrder(userId: number, orderId: number, reaso
     const note = reason?.trim() || "Отменено клиентом";
     await tx.update(orders).set({ status: "cancelled" }).where(eq(orders.id, orderId));
     await tx.insert(orderStatusHistory).values({ orderId, status: "cancelled", changedByUserId: userId, reason: note });
+    await syncOrderLedger(tx, { ...order, status: "cancelled" });
     const owners = await tx.select({ userId: restaurantMembers.userId }).from(restaurantMembers).where(and(eq(restaurantMembers.restaurantId, order.restaurantId), inArray(restaurantMembers.role, ["owner", "manager"])));
     if (owners.length) await tx.insert(notifications).values(owners.map((owner) => ({ userId: owner.userId, restaurantId: order.restaurantId, orderId, type: "order_status" as const, title: "Заказ отменён", body: `Клиент отменил заказ #${orderId}.` })));
     return { orderId, status: "cancelled" as const };
@@ -814,6 +820,7 @@ export async function updateOwnerOrderStatus(userId: number, orderId: number, st
     }
     await tx.update(orders).set({ status: status as typeof order.status, restaurantComment: reason?.trim() || null }).where(eq(orders.id, orderId));
     await tx.insert(orderStatusHistory).values({ orderId, status: status as typeof order.status, changedByUserId: userId, reason: reason?.trim() || null });
+    await syncOrderLedger(tx, { ...order, status });
     await tx.insert(notifications).values({ userId: order.customerId, restaurantId, orderId, type: "order_status", title: "Статус заказа изменён", body: `Заказ #${orderId}: ${orderStatusTitles[status] ?? status}.` });
     const customerTokens = await tx.select({ token: pushTokens.token }).from(pushTokens).where(and(eq(pushTokens.userId, order.customerId), eq(pushTokens.active, 1)));
     const owners = await tx.select({ userId: restaurantMembers.userId }).from(restaurantMembers).where(and(eq(restaurantMembers.restaurantId, restaurantId), inArray(restaurantMembers.role, ["owner", "manager"])));
@@ -838,6 +845,27 @@ export async function markOwnerNotificationRead(userId: number, notificationId: 
   const restaurantId = await getOwnedRestaurantId(db, userId);
   await db!.update(notifications).set({ readAt: new Date() }).where(and(eq(notifications.id, notificationId), eq(notifications.userId, userId), eq(notifications.restaurantId, restaurantId)));
   return { notificationId, read: true };
+}
+
+export async function getRestaurantFinancialSummary(userId: number) {
+  const db = await getDb();
+  const restaurantId = await getOwnedRestaurantId(db, userId);
+  const entries = await getPostedLedgerEntries(db, restaurantId);
+  return { restaurantId, ...summarizeLedger(entries) };
+}
+
+export async function listPlatformFinancialSummaries() {
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const entries = await getPostedLedgerEntries(db);
+  const byRestaurant = new Map<number, typeof entries>();
+  for (const entry of entries) {
+    const current = byRestaurant.get(entry.restaurantId) ?? [];
+    current.push(entry);
+    byRestaurant.set(entry.restaurantId, current);
+  }
+  const restaurantRows = await db.select({ id: restaurants.id, name: restaurants.name }).from(restaurants);
+  return restaurantRows.map((restaurant) => ({ restaurantId: restaurant.id, restaurantName: restaurant.name, ...summarizeLedger(byRestaurant.get(restaurant.id) ?? []) }));
 }
 
 export async function registerPushToken(userId: number, token: string, platform: string) {
