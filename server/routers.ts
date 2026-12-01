@@ -1,4 +1,4 @@
-import { getSessionCookieName, getSessionCookieOptions } from "./_core/cookies";
+import { clearPhoneFlowCookie, currentPhoneFlowCookie, getSessionCookieName, getSessionCookieOptions, setPhoneFlowCookie } from "./_core/cookies";
 import {
   approveRestaurantApplication,
   createRestaurantApplication,
@@ -83,7 +83,7 @@ import {
   updateAddress,
   verifyEmailAddress,
 } from "./account";
-import { getPhoneChallengeStatus, requestPhoneChallenge, verifyPhoneChallenge } from "./phone-auth";
+import { getPhoneChallengeStatus, hashAuthContext, requestPhoneChallenge, verifyPhoneChallenge } from "./phone-auth";
 import type { PhoneChannel } from "./_core/bots";
 import { createOwnerCategory, deleteOwnerCategory, getOwnerOverview, listOwnerAuditLogs, listOwnerCategories, listOwnerOrders, listOwnerRestaurants, listOwnerUsers, updateOwnerCategory, updateOwnerRestaurant, writeAuditLog } from "./owner-admin";
 import { ledgerCommissionRateBps } from "./ledger";
@@ -93,6 +93,12 @@ async function createPhoneSession(ctx: Pick<TrpcContext, "req" | "res">, user: a
   ctx.res.cookie(getSessionCookieName(ctx.req), sessionToken, { ...getSessionCookieOptions(ctx.req), maxAge: 365 * 24 * 60 * 60 * 1000 });
   const access = await getUserAccessProfile(user.id);
   return { success: true as const, sessionToken, user: { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, access } };
+}
+
+function requestIp(req: TrpcContext["req"]) {
+  const forwarded = req.headers["x-forwarded-for"];
+  const raw = typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : Array.isArray(forwarded) ? forwarded[0] : undefined;
+  return raw || req.ip || req.socket.remoteAddress || "unknown";
 }
 
 export const appRouter = router({
@@ -117,9 +123,11 @@ export const appRouter = router({
   }),
   auth: router({
     me: publicProcedure.query(async ({ ctx }) => ctx.user ? ({ id: ctx.user.id, openId: ctx.user.openId, name: ctx.user.name, email: ctx.user.email, emailVerifiedAt: ctx.user.emailVerifiedAt, phone: ctx.user.phone, phoneVerifiedAt: ctx.user.phoneVerifiedAt, role: ctx.user.role, loginMethod: ctx.user.loginMethod, lastSignedIn: ctx.user.lastSignedIn, access: await getUserAccessProfile(ctx.user.id) }) : null),
-    requestPhoneChallenge: publicProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.enum(["telegram", "max"]), purpose: z.enum(["register", "login"]), name: z.string().trim().min(2).max(120).optional(), acceptTerms: z.boolean().optional(), acceptPrivacy: z.boolean().optional() })).mutation(async ({ input }) => {
+    requestPhoneChallenge: publicProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.enum(["telegram", "max"]), purpose: z.enum(["register", "login"]), name: z.string().trim().min(2).max(120).optional(), acceptTerms: z.boolean().optional(), acceptPrivacy: z.boolean().optional(), flowToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() })).mutation(async ({ input, ctx }) => {
       try {
-        return await requestPhoneChallenge(input as { phone: string; channel: PhoneChannel; purpose: "register" | "login"; name?: string; acceptTerms?: boolean; acceptPrivacy?: boolean });
+        const result = await requestPhoneChallenge({ ...input, ipHash: hashAuthContext(requestIp(ctx.req)) });
+        if (result.flowToken) setPhoneFlowCookie(ctx.req, ctx.res, result.flowToken);
+        return result;
       } catch (error) {
         const code = error instanceof Error ? error.message : "";
         if (input.channel === "max") console.error("[Auth] MAX phone challenge failed", { purpose: input.purpose, errorCode: code || "UNKNOWN" });
@@ -128,23 +136,26 @@ export const appRouter = router({
         if (code === "PHONE_NOT_REGISTERED") throw new TRPCError({ code: "UNAUTHORIZED", message: "Номер не зарегистрирован или не подтверждён." });
         if (code === "CONSENTS_REQUIRED") throw new TRPCError({ code: "BAD_REQUEST", message: "Нужно принять пользовательское соглашение и политику конфиденциальности." });
         if (code === "CHALLENGE_TOO_SOON") throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Повторная отправка доступна через минуту." });
+        if (code === "CHALLENGE_RATE_LIMITED") throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много запросов кодов. Попробуйте позже." });
         if (["BOT_NOT_CONFIGURED", "BOT_AUTH_FAILED", "BOT_PROVIDER_ERROR", "BOT_USERNAME_UNAVAILABLE", "MAX_TLS_CA_MISSING", "MAX_TIMEOUT", "MAX_PROVIDER_UNAVAILABLE"].includes(code)) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Бот MAX временно недоступен. Повторите попытку через минуту." });
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось начать подтверждение номера." });
       }
     }),
-    phoneChallengeStatus: publicProcedure.input(z.object({ challengeId: z.number().int().positive() })).query(async ({ input }) => {
-      try { return await getPhoneChallengeStatus(input.challengeId); } catch { throw new TRPCError({ code: "BAD_REQUEST", message: "Сеанс подтверждения истёк. Запросите новый код." }); }
+    phoneChallengeStatus: publicProcedure.input(z.object({ challengeId: z.number().int().positive(), flowToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() })).query(async ({ input, ctx }) => {
+      try { return await getPhoneChallengeStatus(input.challengeId, input.flowToken || currentPhoneFlowCookie(ctx.req)); } catch { throw new TRPCError({ code: "BAD_REQUEST", message: "Сеанс подтверждения недействителен. Начните подтверждение заново." }); }
     }),
-    verifyPhoneCode: publicProcedure.input(z.object({ challengeId: z.number().int().positive(), code: z.string().regex(/^\d{4}$/) })).mutation(async ({ input, ctx }) => {
+    verifyPhoneCode: publicProcedure.input(z.object({ challengeId: z.number().int().positive(), code: z.string().regex(/^\d{4}$/), flowToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() })).mutation(async ({ input, ctx }) => {
       try {
-        const user = await verifyPhoneChallenge(input.challengeId, input.code);
-        return await createPhoneSession(ctx, user);
+        const user = await verifyPhoneChallenge(input.challengeId, input.code, { flowToken: input.flowToken || currentPhoneFlowCookie(ctx.req), ipHash: hashAuthContext(requestIp(ctx.req)) });
+        const result = await createPhoneSession(ctx, user);
+        clearPhoneFlowCookie(ctx.req, ctx.res);
+        return result;
       } catch (error) {
         const code = error instanceof Error ? error.message : "";
         if (code === "INVALID_CODE") throw new TRPCError({ code: "BAD_REQUEST", message: "Неверный код подтверждения." });
         if (code === "CODE_RATE_LIMITED") throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много попыток. Запросите новый код позже." });
         if (code === "CODE_EXPIRED" || code === "CHALLENGE_EXPIRED") throw new TRPCError({ code: "BAD_REQUEST", message: "Код истёк. Начните подтверждение номера заново." });
-        if (code === "PROVIDER_NOT_BOUND") throw new TRPCError({ code: "FORBIDDEN", message: "Этот Telegram/MAX аккаунт не привязан к данному профилю." });
+        if (code === "PROVIDER_NOT_BOUND" || code === "CHALLENGE_NOT_ALLOWED") throw new TRPCError({ code: "FORBIDDEN", message: "Сеанс подтверждения не соответствует этому устройству или аккаунту." });
         if (code === "PHONE_ALREADY_REGISTERED") throw new TRPCError({ code: "CONFLICT", message: "Этот номер уже зарегистрирован." });
         if (code === "PHONE_NOT_VERIFIED") throw new TRPCError({ code: "UNAUTHORIZED", message: "Номер не подтверждён для входа." });
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось подтвердить номер." });
@@ -171,28 +182,34 @@ export const appRouter = router({
     profile: protectedProcedure.query(({ ctx }) => getAccountProfile(ctx.user.id)),
     requestPhoneChange: protectedProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.enum(["telegram", "max"]) })).mutation(async ({ ctx, input }) => {
       try {
-        return await requestPhoneChallenge({ ...input, purpose: "change_phone", userId: ctx.user.id });
+        const result = await requestPhoneChallenge({ ...input, purpose: "change_phone", userId: ctx.user.id, flowToken: currentPhoneFlowCookie(ctx.req), ipHash: hashAuthContext(requestIp(ctx.req)) });
+        if (result.flowToken) setPhoneFlowCookie(ctx.req, ctx.res, result.flowToken);
+        return result;
       } catch (error) {
         const code = error instanceof Error ? error.message : "";
         if (code === "INVALID_PHONE") throw new TRPCError({ code: "BAD_REQUEST", message: "Введите номер в формате +7XXXXXXXXXX." });
         if (code === "PHONE_ALREADY_REGISTERED") throw new TRPCError({ code: "CONFLICT", message: "Этот номер уже зарегистрирован в другом аккаунте." });
         if (code === "CHALLENGE_TOO_SOON") throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Повторная отправка доступна через минуту." });
+        if (code === "CHALLENGE_RATE_LIMITED") throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много запросов кодов. Попробуйте позже." });
         if (["BOT_NOT_CONFIGURED", "BOT_AUTH_FAILED", "BOT_PROVIDER_ERROR", "BOT_USERNAME_UNAVAILABLE", "MAX_TLS_CA_MISSING"].includes(code)) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Выбранный бот временно недоступен. Попробуйте другой способ." });
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось начать смену номера." });
       }
     }),
     requestProviderBinding: protectedProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.enum(["telegram", "max"]) })).mutation(async ({ ctx, input }) => {
-      try { return await requestPhoneChallenge({ ...input, purpose: "bind_provider", userId: ctx.user.id }); }
+      try { const result = await requestPhoneChallenge({ ...input, purpose: "bind_provider", userId: ctx.user.id, flowToken: currentPhoneFlowCookie(ctx.req), ipHash: hashAuthContext(requestIp(ctx.req)) });
+        if (result.flowToken) setPhoneFlowCookie(ctx.req, ctx.res, result.flowToken);
+        return result; }
       catch (error) {
         const code = error instanceof Error ? error.message : "";
         if (code === "INVALID_PHONE") throw new TRPCError({ code: "BAD_REQUEST", message: "Введите номер в формате +7XXXXXXXXXX." });
         if (code === "PHONE_NOT_VERIFIED") throw new TRPCError({ code: "FORBIDDEN", message: "Сначала подтвердите текущий номер телефона." });
         if (code === "CHALLENGE_TOO_SOON") throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Повторная отправка доступна через минуту." });
+        if (code === "CHALLENGE_RATE_LIMITED") throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Слишком много запросов кодов. Попробуйте позже." });
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось начать привязку канала." });
       }
     }),
-    verifyProviderBinding: protectedProcedure.input(z.object({ challengeId: z.number().int().positive(), code: z.string().regex(/^\d{4}$/) })).mutation(async ({ ctx, input }) => {
-      try { const user = await verifyPhoneChallenge(input.challengeId, input.code, { purpose: "bind_provider", userId: ctx.user.id }); return await createPhoneSession(ctx, user); }
+    verifyProviderBinding: protectedProcedure.input(z.object({ challengeId: z.number().int().positive(), code: z.string().regex(/^\d{4}$/), flowToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() })).mutation(async ({ ctx, input }) => {
+      try { const user = await verifyPhoneChallenge(input.challengeId, input.code, { purpose: "bind_provider", userId: ctx.user.id, flowToken: input.flowToken || currentPhoneFlowCookie(ctx.req), ipHash: hashAuthContext(requestIp(ctx.req)) }); const result = await createPhoneSession(ctx, user); clearPhoneFlowCookie(ctx.req, ctx.res); return result; }
       catch (error) {
         const code = error instanceof Error ? error.message : "";
         if (code === "INVALID_CODE") throw new TRPCError({ code: "BAD_REQUEST", message: "Неверный код подтверждения." });
@@ -201,10 +218,12 @@ export const appRouter = router({
         throw new TRPCError({ code: "FORBIDDEN", message: "Сеанс привязки недействителен. Начните заново." });
       }
     }),
-    verifyPhoneChange: protectedProcedure.input(z.object({ challengeId: z.number().int().positive(), code: z.string().regex(/^\d{4}$/) })).mutation(async ({ ctx, input }) => {
+    verifyPhoneChange: protectedProcedure.input(z.object({ challengeId: z.number().int().positive(), code: z.string().regex(/^\d{4}$/), flowToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() })).mutation(async ({ ctx, input }) => {
       try {
-        const user = await verifyPhoneChallenge(input.challengeId, input.code, { purpose: "change_phone", userId: ctx.user.id });
-        return await createPhoneSession(ctx, user);
+        const user = await verifyPhoneChallenge(input.challengeId, input.code, { purpose: "change_phone", userId: ctx.user.id, flowToken: input.flowToken || currentPhoneFlowCookie(ctx.req), ipHash: hashAuthContext(requestIp(ctx.req)) });
+        const result = await createPhoneSession(ctx, user);
+        clearPhoneFlowCookie(ctx.req, ctx.res);
+        return result;
       } catch (error) {
         const code = error instanceof Error ? error.message : "";
         if (code === "INVALID_CODE") throw new TRPCError({ code: "BAD_REQUEST", message: "Неверный код подтверждения." });

@@ -44,6 +44,19 @@ export const auditLogs = mysqlTable("audit_logs", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
+export const authSecurityEvents = mysqlTable("auth_security_events", {
+  id: int("id").autoincrement().primaryKey(),
+  actorUserId: int("actorUserId").references(() => users.id),
+  action: varchar("action", { length: 120 }).notNull(),
+  phoneHash: varchar("phoneHash", { length: 64 }),
+  phoneMasked: varchar("phoneMasked", { length: 32 }),
+  ipHash: varchar("ipHash", { length: 64 }),
+  sessionHash: varchar("sessionHash", { length: 64 }),
+  success: int("success").default(0).notNull(),
+  metadata: text("metadata"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type InsertAuditLog = typeof auditLogs.$inferInsert;
 
@@ -377,6 +390,9 @@ export const phoneAuthChallenges = mysqlTable("phone_auth_challenges", {
   channel: mysqlEnum("channel", ["telegram", "max"]).notNull(),
   purpose: mysqlEnum("purpose", ["register", "login", "change_phone", "bind_provider"]).notNull(),
   stateHash: varchar("stateHash", { length: 64 }).notNull().unique(),
+  flowTokenHash: varchar("flowTokenHash", { length: 64 }),
+  requestIpHash: varchar("requestIpHash", { length: 64 }),
+  requestSessionHash: varchar("requestSessionHash", { length: 64 }),
   name: varchar("name", { length: 120 }),
   termsAcceptedAt: timestamp("termsAcceptedAt"),
   privacyAcceptedAt: timestamp("privacyAcceptedAt"),

@@ -77,3 +77,18 @@ export function currentSessionCookie(req: Request): string | undefined {
   if (!req.headers.cookie) return undefined;
   return parseCookieHeader(req.headers.cookie)[getSessionCookieName(req)];
 }
+
+export const PHONE_FLOW_COOKIE = "tavaar_phone_flow";
+
+export function currentPhoneFlowCookie(req: Request): string | undefined {
+  if (!req.headers.cookie) return undefined;
+  return parseCookieHeader(req.headers.cookie)[PHONE_FLOW_COOKIE];
+}
+
+export function setPhoneFlowCookie(req: Request, res: import("express").Response, value: string) {
+  res.cookie(PHONE_FLOW_COOKIE, value, { ...getSessionCookieOptions(req), maxAge: 10 * 60 * 1000 });
+}
+
+export function clearPhoneFlowCookie(req: Request, res: import("express").Response) {
+  res.clearCookie(PHONE_FLOW_COOKIE, { ...getSessionCookieOptions(req), maxAge: -1 });
+}

@@ -1,7 +1,7 @@
 import { createHash, randomInt, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { sql } from "drizzle-orm";
-import { authProviderBindings, phoneAuthChallenges, users } from "../drizzle/schema";
+import { authProviderBindings, authSecurityEvents, phoneAuthChallenges, users } from "../drizzle/schema";
 import { getDb } from "./db";
 import { createBotDeepLink, hashBotState, type PhoneChannel, sendBotCode } from "./_core/bots";
 import { assertProviderCanComplete, assertProviderCanStart } from "./auth-provider-policy";
@@ -9,6 +9,8 @@ import { assertProviderCanComplete, assertProviderCanStart } from "./auth-provid
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const CODE_TTL_MS = 5 * 60 * 1000;
 const RESEND_INTERVAL_MS = 60 * 1000;
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_CHALLENGES_PER_WINDOW = 5;
 const MAX_CODE_ATTEMPTS = 5;
 const PHONE_RE = /^\+7\d{10}$/;
 
@@ -22,6 +24,32 @@ export function normalizePhone(value: string) {
 
 function hashValue(value: string) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+export function hashAuthContext(value: string) {
+  return hashValue(value);
+}
+
+function maskPhone(phone: string) {
+  return `${phone.slice(0, 3)}******${phone.slice(-2)}`;
+}
+
+async function recordSecurityEvent(db: Awaited<ReturnType<typeof getDb>>, input: { action: string; actorUserId?: number | null; phone?: string; ipHash?: string | null; sessionHash?: string | null; success?: boolean; metadata?: Record<string, unknown> }) {
+  if (!db) return;
+  try {
+    await db.insert(authSecurityEvents).values({
+      actorUserId: input.actorUserId ?? null,
+      action: input.action,
+      phoneHash: input.phone ? hashValue(input.phone) : null,
+      phoneMasked: input.phone ? maskPhone(input.phone) : null,
+      ipHash: input.ipHash ?? null,
+      sessionHash: input.sessionHash ?? null,
+      success: input.success ? 1 : 0,
+      metadata: input.metadata ? JSON.stringify(input.metadata) : null,
+    });
+  } catch (error) {
+    console.error("[PhoneAuth] security audit write failed", { errorCode: error instanceof Error ? error.message : "UNKNOWN" });
+  }
 }
 
 function makeCode() {
@@ -40,7 +68,7 @@ async function findProviderBinding(db: Awaited<ReturnType<typeof getDb>>, channe
   return binding;
 }
 
-function publicChallenge(row: typeof phoneAuthChallenges.$inferSelect, deepLink?: string) {
+function publicChallenge(row: typeof phoneAuthChallenges.$inferSelect, deepLink?: string, flowToken?: string) {
   return {
     challengeId: row.id,
     channel: row.channel,
@@ -49,13 +77,18 @@ function publicChallenge(row: typeof phoneAuthChallenges.$inferSelect, deepLink?
     linked: Boolean(row.providerChatId),
     codeExpiresAt: row.codeExpiresAt,
     resendAvailableAt: row.resendAvailableAt,
+    flowToken,
   };
 }
 
-export async function requestPhoneChallenge(input: { phone: string; channel: PhoneChannel; purpose: PhonePurpose; userId?: number; name?: string; acceptTerms?: boolean; acceptPrivacy?: boolean }) {
+export async function requestPhoneChallenge(input: { phone: string; channel: PhoneChannel; purpose: PhonePurpose; userId?: number; name?: string; acceptTerms?: boolean; acceptPrivacy?: boolean; flowToken?: string; ipHash?: string | null }) {
   const db = await getDb();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const phone = normalizePhone(input.phone);
+  const flowToken = input.flowToken && /^[A-Za-z0-9_-]{32,128}$/.test(input.flowToken) ? input.flowToken : randomBytes(32).toString("base64url");
+  const flowTokenHash = hashValue(flowToken);
+  const ipHash = input.ipHash || null;
+  const windowStart = new Date(Date.now() - RATE_WINDOW_MS);
   if (["change_phone", "bind_provider"].includes(input.purpose) && !input.userId) throw new Error("AUTH_REQUIRED");
   if (input.purpose === "register" && (!input.name?.trim() || !input.acceptTerms || !input.acceptPrivacy)) throw new Error("CONSENTS_REQUIRED");
   const [existing] = await db.select({ id: users.id, phoneVerifiedAt: users.phoneVerifiedAt }).from(users).where(eq(users.phone, phone)).limit(1);
@@ -65,15 +98,26 @@ export async function requestPhoneChallenge(input: { phone: string; channel: Pho
   if (input.purpose === "login" && (!existing || !existing.phoneVerifiedAt)) throw new Error("PHONE_NOT_REGISTERED");
   const [recent] = await db.select({ id: phoneAuthChallenges.id }).from(phoneAuthChallenges).where(and(eq(phoneAuthChallenges.phone, phone), eq(phoneAuthChallenges.channel, input.channel), eq(phoneAuthChallenges.purpose, input.purpose), isNull(phoneAuthChallenges.consumedAt), gt(phoneAuthChallenges.createdAt, new Date(Date.now() - RESEND_INTERVAL_MS)))).limit(1);
   if (recent) throw new Error("CHALLENGE_TOO_SOON");
+  const [phoneCount] = await db.select({ count: sql<number>`count(*)` }).from(phoneAuthChallenges).where(and(eq(phoneAuthChallenges.phone, phone), gt(phoneAuthChallenges.createdAt, windowStart)));
+  const [ipCount] = ipHash ? await db.select({ count: sql<number>`count(*)` }).from(phoneAuthChallenges).where(and(eq(phoneAuthChallenges.requestIpHash, ipHash), gt(phoneAuthChallenges.createdAt, windowStart))) : [{ count: 0 }];
+  const [sessionCount] = await db.select({ count: sql<number>`count(*)` }).from(phoneAuthChallenges).where(and(eq(phoneAuthChallenges.requestSessionHash, flowTokenHash), gt(phoneAuthChallenges.createdAt, windowStart)));
+  if (Number(phoneCount?.count) >= MAX_CHALLENGES_PER_WINDOW || Number(ipCount?.count) >= MAX_CHALLENGES_PER_WINDOW || Number(sessionCount?.count) >= MAX_CHALLENGES_PER_WINDOW) {
+    await recordSecurityEvent(db, { action: "phone.challenge.rate_limited", actorUserId: existing?.id ?? input.userId, phone, ipHash, sessionHash: flowTokenHash, metadata: { channel: input.channel, purpose: input.purpose } });
+    throw new Error("CHALLENGE_RATE_LIMITED");
+  }
   const now = new Date();
   const state = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS);
+  await db.update(phoneAuthChallenges).set({ consumedAt: now, codeHash: null, codeExpiresAt: null, resendAvailableAt: null }).where(and(eq(phoneAuthChallenges.phone, phone), eq(phoneAuthChallenges.channel, input.channel), eq(phoneAuthChallenges.purpose, input.purpose), isNull(phoneAuthChallenges.consumedAt)));
   const inserted = await db.insert(phoneAuthChallenges).values({
     userId: input.purpose === "register" ? null : existing?.id || input.userId || null,
     phone,
     channel: input.channel,
     purpose: input.purpose,
     stateHash: hashBotState(state),
+    flowTokenHash,
+    requestIpHash: ipHash,
+    requestSessionHash: flowTokenHash,
     name: input.name?.trim() || null,
     termsAcceptedAt: input.acceptTerms ? now : null,
     privacyAcceptedAt: input.acceptPrivacy ? now : null,
@@ -84,18 +128,20 @@ export async function requestPhoneChallenge(input: { phone: string; channel: Pho
     const deepLink = await createBotDeepLink(input.channel, state);
     const [row] = await db.select().from(phoneAuthChallenges).where(eq(phoneAuthChallenges.id, challengeId)).limit(1);
     if (!row) throw new Error("CHALLENGE_NOT_FOUND");
-    return publicChallenge(row, deepLink);
+    await recordSecurityEvent(db, { action: "phone.challenge.requested", actorUserId: existing?.id ?? input.userId, phone, ipHash, sessionHash: flowTokenHash, success: true, metadata: { channel: input.channel, purpose: input.purpose } });
+    return publicChallenge(row, deepLink, flowToken);
   } catch (error) {
     await db.delete(phoneAuthChallenges).where(eq(phoneAuthChallenges.id, challengeId));
     throw error;
   }
 }
 
-export async function getPhoneChallengeStatus(challengeId: number) {
+export async function getPhoneChallengeStatus(challengeId: number, flowToken?: string) {
   const db = await getDb();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const [row] = await db.select().from(phoneAuthChallenges).where(eq(phoneAuthChallenges.id, challengeId)).limit(1);
   if (!row || row.expiresAt <= new Date() || row.consumedAt) throw new Error("CHALLENGE_EXPIRED");
+  if (!flowToken || !row.flowTokenHash || hashValue(flowToken) !== row.flowTokenHash) throw new Error("CHALLENGE_NOT_ALLOWED");
   return publicChallenge(row);
 }
 
@@ -131,15 +177,20 @@ export async function deliverBotCode(result: { challengeId: number; channel: Pho
   return result;
 }
 
-export async function verifyPhoneChallenge(challengeId: number, code: string, options?: { purpose?: PhonePurpose; userId?: number }) {
+export async function verifyPhoneChallenge(challengeId: number, code: string, options?: { purpose?: PhonePurpose; userId?: number; flowToken?: string; ipHash?: string | null }) {
   if (!/^\d{4}$/.test(code)) throw new Error("INVALID_CODE");
   const db = await getDb();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const [row] = await db.select().from(phoneAuthChallenges).where(eq(phoneAuthChallenges.id, challengeId)).limit(1);
   if (!row || row.expiresAt <= new Date() || row.consumedAt || !row.providerChatId || !row.providerUserId || !row.codeHash || !row.codeExpiresAt || row.codeExpiresAt <= new Date()) throw new Error("CODE_EXPIRED");
+  if (!options?.flowToken || !row.flowTokenHash || hashValue(options.flowToken) !== row.flowTokenHash) {
+    await recordSecurityEvent(db, { action: "phone.verify.flow_mismatch", actorUserId: row.userId, phone: row.phone, ipHash: options?.ipHash, sessionHash: row.flowTokenHash, metadata: { challengeId } });
+    throw new Error("CHALLENGE_NOT_ALLOWED");
+  }
   if (row.attempts >= MAX_CODE_ATTEMPTS) throw new Error("CODE_RATE_LIMITED");
   if (!safeEqualHex(code, row.codeHash)) {
     await db.update(phoneAuthChallenges).set({ attempts: sql`${phoneAuthChallenges.attempts} + 1` }).where(and(eq(phoneAuthChallenges.id, row.id), eq(phoneAuthChallenges.attempts, row.attempts), isNull(phoneAuthChallenges.consumedAt)));
+    await recordSecurityEvent(db, { action: row.attempts + 1 >= MAX_CODE_ATTEMPTS ? "phone.verify.locked" : "phone.verify.invalid_code", actorUserId: row.userId, phone: row.phone, ipHash: options?.ipHash, sessionHash: row.flowTokenHash, metadata: { challengeId, attempt: row.attempts + 1 } });
     throw new Error(row.attempts + 1 >= MAX_CODE_ATTEMPTS ? "CODE_RATE_LIMITED" : "INVALID_CODE");
   }
   if (options?.purpose && row.purpose !== options.purpose) throw new Error("CHALLENGE_NOT_ALLOWED");
@@ -180,5 +231,6 @@ export async function verifyPhoneChallenge(challengeId: number, code: string, op
     }
   });
   if (!user) throw new Error("USER_NOT_FOUND");
+  await recordSecurityEvent(db, { action: "phone.verify.success", actorUserId: user.id, phone: row.phone, ipHash: options?.ipHash, sessionHash: row.flowTokenHash, success: true, metadata: { challengeId, purpose: row.purpose } });
   return user;
 }

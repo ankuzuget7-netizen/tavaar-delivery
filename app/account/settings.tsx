@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
 import { trpc } from "@/lib/trpc";
+import * as Auth from "@/lib/_core/auth";
 
 export default function SettingsScreen() {
   const colors = useColors();
@@ -24,7 +25,7 @@ function SettingsForm({ profile, colors }: { profile: Profile; colors: ReturnTyp
   const [notice, setNotice] = useState("");
   const utils = trpc.useUtils();
   const update = trpc.auth.updateProfile.useMutation({ onSuccess: () => { setNotice("Профиль сохранён."); void utils.auth.profile.invalidate(); } });
-  const requestChange = trpc.auth.requestPhoneChange.useMutation({ onSuccess: (data) => router.push({ pathname: "/account/change-phone-code", params: { challengeId: String(data.challengeId), deepLink: data.deepLink || "", channel: data.channel, phone: newPhone } } as never) });
+  const requestChange = trpc.auth.requestPhoneChange.useMutation({ onSuccess: async (data) => { if (data.flowToken) await Auth.setPhoneFlowToken(data.challengeId, data.flowToken); router.push({ pathname: "/account/change-phone-code", params: { challengeId: String(data.challengeId), deepLink: data.deepLink || "", channel: data.channel, phone: newPhone } } as never); } });
 
   return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><ScrollView contentContainerStyle={styles.content}>
     <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="arrow-back" size={20} color={colors.foreground} /><Text style={[styles.backText, { color: colors.foreground }]}>Назад</Text></Pressable>

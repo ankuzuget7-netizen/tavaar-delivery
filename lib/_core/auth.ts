@@ -125,3 +125,20 @@ export async function clearUserInfo(): Promise<void> {
     console.error("[Auth] Failed to clear user info");
   }
 }
+
+const phoneFlowKey = (challengeId: number) => `tavaar_phone_flow_${challengeId}`;
+
+export async function setPhoneFlowToken(challengeId: number, token: string): Promise<void> {
+  if (Platform.OS === "web") window.sessionStorage.setItem(phoneFlowKey(challengeId), token);
+  else await SecureStore.setItemAsync(phoneFlowKey(challengeId), token);
+}
+
+export async function getPhoneFlowToken(challengeId: number): Promise<string | null> {
+  if (Platform.OS === "web") return window.sessionStorage.getItem(phoneFlowKey(challengeId));
+  return SecureStore.getItemAsync(phoneFlowKey(challengeId));
+}
+
+export async function clearPhoneFlowToken(challengeId: number): Promise<void> {
+  if (Platform.OS === "web") window.sessionStorage.removeItem(phoneFlowKey(challengeId));
+  else await SecureStore.deleteItemAsync(phoneFlowKey(challengeId));
+}

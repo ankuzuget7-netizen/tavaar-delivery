@@ -18,6 +18,7 @@ export type PhoneChallengeResult = {
   linked: boolean;
   codeExpiresAt?: string | Date | null;
   resendAvailableAt?: string | Date | null;
+  flowToken?: string;
 };
 
 function extractMessage(value: unknown): string | undefined {
@@ -69,5 +70,7 @@ export async function requestPhoneChallengeJson(input: PhoneChallengeInput): Pro
   if (!data || typeof data.challengeId !== "number" || typeof data.channel !== "string") {
     throw new Error("Сервер вернул неполные данные подтверждения. Повторите попытку.");
   }
-  return data as PhoneChallengeResult;
+  const result = data as PhoneChallengeResult;
+  if (result.flowToken) await Auth.setPhoneFlowToken(result.challengeId, result.flowToken);
+  return result;
 }

@@ -15,11 +15,13 @@ export default function PhoneCodeScreen() {
   const deepLink = params.deepLink || "";
   const channel = params.channel === "max" ? "MAX" : "Telegram";
   const [code, setCode] = useState("");
+  const [flowToken, setFlowToken] = useState<string | undefined>();
   const [now, setNow] = useState(0);
   const utils = trpc.useUtils();
-  const { data: statusData, error: statusError, refetch } = trpc.auth.phoneChallengeStatus.useQuery({ challengeId }, { enabled: Number.isInteger(challengeId) && challengeId > 0, refetchInterval: 1500 });
+  const { data: statusData, error: statusError, refetch } = trpc.auth.phoneChallengeStatus.useQuery({ challengeId, flowToken }, { enabled: Number.isInteger(challengeId) && challengeId > 0 && Boolean(flowToken), refetchInterval: 1500 });
   const verify = trpc.auth.verifyPhoneCode.useMutation({ onSuccess: async (data) => {
     if (data.sessionToken) await Auth.setSessionToken(data.sessionToken);
+    await Auth.clearPhoneFlowToken(challengeId);
     // Read the role/access profile from the newly created server session. This is
     // important on web where the session is a cookie and the mutation payload may
     // be cached by a stale client bundle.
@@ -34,6 +36,7 @@ export default function PhoneCodeScreen() {
   const expiresText = now ? (remaining > 0 ? `${Math.ceil(remaining / 1000)} с` : "истёк") : "…";
 
   useEffect(() => {
+    void Auth.getPhoneFlowToken(challengeId).then((token) => setFlowToken(token || undefined));
     const timer = setInterval(() => { setNow(Date.now()); void refetch(); }, 1000);
     return () => clearInterval(timer);
   }, [refetch]);
@@ -46,7 +49,7 @@ export default function PhoneCodeScreen() {
     <View style={[styles.status, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={[styles.dot, { backgroundColor: linked ? colors.success : colors.warning }]} /><Text style={[styles.statusText, { color: colors.foreground }]}>{linked ? "Бот подключён, код отправлен" : "Ожидаем запуск бота…"}</Text></View>
     <TextInput value={code} onChangeText={(value) => setCode(value.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" maxLength={4} placeholder="0000" placeholderTextColor={colors.muted} style={[styles.code, { color: colors.foreground, backgroundColor: colors.surface, borderColor: colors.border }]} />
     <Text style={[styles.hint, { color: colors.muted }]}>Код действует: {expiresText}</Text>
-    <Pressable disabled={!linked || code.length !== 4 || verify.isPending} onPress={() => verify.mutate({ challengeId, code })} style={[styles.primary, { backgroundColor: linked && code.length === 4 ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: linked && code.length === 4 ? "#FFF8F1" : colors.muted }]}>{verify.isPending ? "Проверяем…" : "Подтвердить и войти"}</Text></Pressable>
+    <Pressable disabled={!linked || code.length !== 4 || verify.isPending} onPress={() => verify.mutate({ challengeId, code, flowToken })} style={[styles.primary, { backgroundColor: linked && code.length === 4 ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: linked && code.length === 4 ? "#FFF8F1" : colors.muted }]}>{verify.isPending ? "Проверяем…" : "Подтвердить и войти"}</Text></Pressable>
     {statusError ? <Text style={[styles.error, { color: colors.error }]}>{statusError.message}</Text> : null}
     {verify.error ? <Text style={[styles.error, { color: colors.error }]}>{verify.error.message}</Text> : null}
     <Pressable onPress={() => router.back()}><Text style={[styles.link, { color: colors.primary }]}>Изменить номер или способ</Text></Pressable>
