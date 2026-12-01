@@ -46,6 +46,8 @@ function createGuestSessionId() {
   return `guest-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
 }
 
+let nativeGuestSessionId: string | null = null;
+
 export function CustomerStateProvider({ children }: PropsWithChildren) {
   const colors = useColors();
   const me = trpc.auth.me.useQuery();
@@ -87,11 +89,11 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
           window.sessionStorage.setItem(GUEST_SESSION_KEY, guestId);
         }
       } else {
-        guestId = await AsyncStorage.getItem(GUEST_SESSION_KEY);
-        if (!guestId) {
-          guestId = createGuestSessionId();
-          await AsyncStorage.setItem(GUEST_SESSION_KEY, guestId);
-        }
+        // Native guest sessions are intentionally memory-only. Persisting this
+        // identifier across app launches could expose one person's guest cart
+        // to another person using the same device.
+        guestId = nativeGuestSessionId ?? createGuestSessionId();
+        nativeGuestSessionId = guestId;
       }
       if (!cancelled) setCartScope(getGuestCartScope(guestId));
     };
