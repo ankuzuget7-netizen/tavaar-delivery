@@ -1,15 +1,18 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
+import { useEffect } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { EditorialIcon, Price, SurfaceCard } from "@/components/editorial-ui";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
+import { haptic } from "@/lib/haptics";
 
 export default function OrderSuccessScreen() {
   const colors = useColors();
   const { orderId, totalKopecks, fulfillment } = useLocalSearchParams<{ orderId?: string; totalKopecks?: string; fulfillment?: string }>();
   const total = Number(totalKopecks || 0);
+  useEffect(() => { haptic("success"); }, []);
   return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><ScrollView contentContainerStyle={styles.content}>
     <View style={[styles.hero, { backgroundColor: `${colors.success}14` }]}><View style={[styles.check, { backgroundColor: colors.success }]}><Ionicons name="checkmark" size={42} color="#FFF8F1" /></View><Text style={[styles.kicker, { color: colors.success }]}>ЗАКАЗ ПРИНЯТ</Text><Text style={[styles.title, { color: colors.foreground }]}>Спасибо, заказ оформлен</Text><Text style={[styles.body, { color: colors.muted }]}>Ресторан получил заказ и скоро подтвердит его. Статус можно посмотреть в истории заказов.</Text></View>
     <SurfaceCard style={styles.summary}><View style={styles.summaryHeader}><View><Text style={[styles.label, { color: colors.muted }]}>НОМЕР ЗАКАЗА</Text><Text style={[styles.orderNumber, { color: colors.foreground }]}>#{orderId || "—"}</Text></View><EditorialIcon name="receipt-outline" size={21} tone="success" /></View><View style={styles.divider}><View style={[styles.line, { backgroundColor: colors.border }]} /></View><View style={styles.row}><Text style={[styles.rowLabel, { color: colors.muted }]}>Получение</Text><Text style={[styles.rowValue, { color: colors.foreground }]}>{fulfillment === "pickup" ? "Самовывоз" : "Доставка"}</Text></View><View style={styles.row}><Text style={[styles.rowLabel, { color: colors.muted }]}>Оплата</Text><Text style={[styles.rowValue, { color: colors.foreground }]}>Наличными при получении</Text></View><View style={styles.totalRow}><Text style={[styles.totalLabel, { color: colors.foreground }]}>Итого</Text><Price kopecks={total} large /></View></SurfaceCard>

@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
 import { trpc } from "@/lib/trpc";
 import * as Auth from "@/lib/_core/auth";
+import { haptic, isHapticsEnabled, setHapticsEnabled } from "@/lib/haptics";
 
 export default function SettingsScreen() {
   const colors = useColors();
@@ -22,6 +23,7 @@ function SettingsForm({ profile, colors }: { profile: Profile; colors: ReturnTyp
   const [phone, setPhone] = useState(profile.phone || "");
   const [newPhone, setNewPhone] = useState("");
   const [channel, setChannel] = useState<"telegram" | "max">("telegram");
+  const [hapticsEnabled, setHapticsEnabledState] = useState(isHapticsEnabled());
   const [notice, setNotice] = useState("");
   const utils = trpc.useUtils();
   const update = trpc.auth.updateProfile.useMutation({ onSuccess: () => { setNotice("Профиль сохранён."); void utils.auth.profile.invalidate(); } });
@@ -40,6 +42,7 @@ function SettingsForm({ profile, colors }: { profile: Profile; colors: ReturnTyp
     <Pressable disabled={update.isPending || !name.trim()} onPress={() => update.mutate({ name, phone })} style={[styles.primary, { backgroundColor: name.trim() ? colors.primary : colors.border }]}><Text style={styles.primaryText}>{update.isPending ? "Сохраняем…" : "Сохранить профиль"}</Text></Pressable>
     <Text style={[styles.section, { color: colors.foreground, marginTop: 8 }]}>Безопасность</Text>
     <Text style={[styles.muted, { color: colors.muted }]}>Вход и регистрация подтверждаются одноразовым кодом через официальный бот Telegram или MAX. Коды не хранятся в приложении.</Text>
+    <View style={[styles.hapticsRow, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={{ flex: 1 }}><Text style={[styles.label, { color: colors.foreground }]}>Тактильная отдача</Text><Text style={[styles.muted, { color: colors.muted }]}>Мягкая вибрация при нажатиях, изменении корзины и подтверждении заказа.</Text></View><Switch value={hapticsEnabled} onValueChange={(value) => { haptic(value ? "selection" : "warning"); setHapticsEnabledState(value); void setHapticsEnabled(value); }} trackColor={{ false: colors.border, true: colors.primary + "70" }} thumbColor={hapticsEnabled ? colors.primary : colors.muted} accessibilityLabel="Тактильная отдача" /></View>
     {profile.phoneVerifiedAt ? <View style={[styles.changeBox, { borderColor: colors.border, backgroundColor: colors.surface }]}>
       <Text style={[styles.label, { color: colors.foreground }]}>Смена подтверждённого номера</Text>
       <TextInput value={newPhone} onChangeText={setNewPhone} keyboardType="phone-pad" placeholder="Новый номер: +7XXXXXXXXXX" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background }]} />
@@ -52,4 +55,4 @@ function SettingsForm({ profile, colors }: { profile: Profile; colors: ReturnTyp
   </ScrollView></ScreenContainer>;
 }
 
-const styles = StyleSheet.create({ screen: { flex: 1 }, content: { padding: 20, gap: 13, paddingBottom: 38 }, back: { flexDirection: "row", alignItems: "center", gap: 7 }, backText: { fontSize: 14, fontWeight: "700" }, title: { fontSize: 29, fontWeight: "800" }, section: { fontSize: 18, fontWeight: "800", marginBottom: 2 }, label: { fontSize: 12, fontWeight: "800" }, readonly: { fontSize: 14, paddingVertical: 10 }, input: { minHeight: 45, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 14 }, primary: { minHeight: 47, borderRadius: 13, alignItems: "center", justifyContent: "center", marginTop: 4 }, primaryText: { color: "#FFF8F1", fontSize: 13, fontWeight: "800" }, muted: { fontSize: 13, lineHeight: 19 }, notice: { fontSize: 13, lineHeight: 19 }, changeBox: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 }, channels: { flexDirection: "row", gap: 8 }, channel: { flex: 1, minHeight: 42, borderRadius: 11, borderWidth: 1, alignItems: "center", justifyContent: "center" }, error: { fontSize: 12, lineHeight: 18 } });
+const styles = StyleSheet.create({ screen: { flex: 1 }, content: { padding: 20, gap: 13, paddingBottom: 38 }, back: { flexDirection: "row", alignItems: "center", gap: 7 }, backText: { fontSize: 14, fontWeight: "700" }, title: { fontSize: 29, fontWeight: "800" }, section: { fontSize: 18, fontWeight: "800", marginBottom: 2 }, label: { fontSize: 12, fontWeight: "800" }, readonly: { fontSize: 14, paddingVertical: 10 }, input: { minHeight: 45, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 14 }, primary: { minHeight: 47, borderRadius: 13, alignItems: "center", justifyContent: "center", marginTop: 4 }, primaryText: { color: "#FFF8F1", fontSize: 13, fontWeight: "800" }, muted: { fontSize: 13, lineHeight: 19 }, notice: { fontSize: 13, lineHeight: 19 }, hapticsRow: { minHeight: 70, borderWidth: 1, borderRadius: 16, padding: 13, flexDirection: "row", alignItems: "center", gap: 12 }, changeBox: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 }, channels: { flexDirection: "row", gap: 8 }, channel: { flex: 1, minHeight: 42, borderRadius: 11, borderWidth: 1, alignItems: "center", justifyContent: "center" }, error: { fontSize: 12, lineHeight: 18 } });

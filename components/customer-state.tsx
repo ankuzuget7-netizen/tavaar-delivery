@@ -3,6 +3,7 @@ import { createContext, PropsWithChildren, useCallback, useContext, useEffect, u
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useColors } from "@/hooks/use-colors";
+import { haptic } from "@/lib/haptics";
 import { GUEST_SESSION_KEY, LEGACY_CART_KEY, getCartStorageKey, getGuestCartScope, getUserCartScope, shouldDiscardGuestCartOnScopeChange } from "@/lib/cart-scope";
 import { trpc } from "@/lib/trpc";
 
@@ -151,6 +152,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     if (!hydrated || !cartScope) return;
     const current = cartRef.current;
     if (current.length > 0 && current[0].restaurantId !== item.restaurantId) {
+      haptic("warning");
       setPendingItem(item);
       return;
     }
@@ -160,6 +162,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
       : [...current, item];
     cartRef.current = next;
     setCart(next);
+    haptic("light");
   }, [cartScope, hydrated]);
 
   useEffect(() => { cartRef.current = cart; }, [cart]);
@@ -171,7 +174,7 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
   }, []);
 
   const replaceCart = () => {
-    if (pendingItem) { cartRef.current = [pendingItem]; setCart([pendingItem]); }
+    if (pendingItem) { cartRef.current = [pendingItem]; setCart([pendingItem]); haptic("success"); }
     setPendingItem(null);
   };
 
@@ -186,12 +189,12 @@ export function CustomerStateProvider({ children }: PropsWithChildren) {
     hydrated,
     addToCart,
     setCartItemImage,
-    setCartQuantity: (menuItemId, quantity) => setCart((current) => { const next = quantity <= 0 ? current.filter((item) => item.menuItemId !== menuItemId) : current.map((item) => item.menuItemId === menuItemId ? { ...item, quantity: Math.min(99, quantity) } : item); cartRef.current = next; return next; }),
-    removeFromCart: (menuItemId) => setCart((current) => { const next = current.filter((item) => item.menuItemId !== menuItemId); cartRef.current = next; return next; }),
+    setCartQuantity: (menuItemId, quantity) => { haptic(quantity <= 0 ? "warning" : "selection"); setCart((current) => { const next = quantity <= 0 ? current.filter((item) => item.menuItemId !== menuItemId) : current.map((item) => item.menuItemId === menuItemId ? { ...item, quantity: Math.min(99, quantity) } : item); cartRef.current = next; return next; }); },
+    removeFromCart: (menuItemId) => { haptic("warning"); setCart((current) => { const next = current.filter((item) => item.menuItemId !== menuItemId); cartRef.current = next; return next; }); },
     clearCart: () => { cartRef.current = []; setCart([]); },
-    toggleFavorite: (restaurantId) => setFavorites((current) => current.includes(restaurantId) ? current.filter((id) => id !== restaurantId) : [...current, restaurantId]),
+    toggleFavorite: (restaurantId) => { const willAdd = !favorites.includes(restaurantId); haptic(willAdd ? "success" : "warning"); setFavorites((current) => current.includes(restaurantId) ? current.filter((id) => id !== restaurantId) : [...current, restaurantId]); },
     replaceFavorites: (restaurantIds) => setFavorites(Array.from(new Set(restaurantIds))),
-    setSelectedCity: setSelectedCityState,
+    setSelectedCity: (city) => { setSelectedCityState(city); haptic("selection"); },
     isFavorite: (restaurantId) => favorites.includes(restaurantId),
   }), [addToCart, cart, favorites, hydrated, selectedCity, setCartItemImage]);
 

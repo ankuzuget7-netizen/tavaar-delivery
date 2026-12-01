@@ -3,6 +3,7 @@ import { PropsWithChildren, ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useColors } from "@/hooks/use-colors";
+import { haptic } from "@/lib/haptics";
 
 export function SectionHeading({ title, meta, action }: { title: string; meta?: string; action?: ReactNode }) {
   const colors = useColors();
@@ -31,7 +32,7 @@ export function EditorialIcon({ name, size = 22, tone = "primary" }: { name: key
 export function EditorialPill({ label, selected, onPress, icon }: { label: string; selected?: boolean; onPress?: () => void; icon?: keyof typeof Ionicons.glyphMap }) {
   const colors = useColors();
   const content = <><>{icon ? <Ionicons name={icon} size={15} color={selected ? "#FFF8F1" : colors.primary} /> : null}</><Text style={[editorialStyles.pillText, { color: selected ? "#FFF8F1" : colors.foreground }]}>{label}</Text></>;
-  return onPress ? <Pressable onPress={onPress} style={[editorialStyles.pill, { backgroundColor: selected ? colors.primary : colors.surface, borderColor: selected ? colors.primary : colors.border }]}>{content}</Pressable> : <View style={[editorialStyles.pill, { backgroundColor: colors.surface, borderColor: colors.border }]}>{content}</View>;
+  return onPress ? <Pressable onPress={() => { haptic("selection"); onPress(); }} style={[editorialStyles.pill, { backgroundColor: selected ? colors.primary : colors.surface, borderColor: selected ? colors.primary : colors.border }]}>{content}</Pressable> : <View style={[editorialStyles.pill, { backgroundColor: colors.surface, borderColor: colors.border }]}>{content}</View>;
 }
 
 export function EmptyState({ icon, title, body, action }: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; action?: ReactNode }) {
