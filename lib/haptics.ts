@@ -7,12 +7,10 @@ export const HAPTICS_ENABLED_KEY = "tavaar.haptics.enabled.v1";
 export type HapticKind = "selection" | "light" | "medium" | "success" | "warning" | "error";
 
 let enabled = true;
-let loaded = false;
 
 void AsyncStorage.getItem(HAPTICS_ENABLED_KEY).then((value) => {
   if (value !== null) enabled = value !== "0";
-  loaded = true;
-}).catch(() => { loaded = true; });
+}).catch(() => undefined);
 
 export function isHapticsEnabled() {
   return enabled;
@@ -30,7 +28,9 @@ function webVibrate(kind: HapticKind) {
 }
 
 export function haptic(kind: HapticKind = "light") {
-  if (!loaded || !enabled) return;
+  // Default to enabled so the first user gesture is never lost while the
+  // persisted preference is loading asynchronously.
+  if (!enabled) return;
   if (Platform.OS === "web") { webVibrate(kind); return; }
   void (async () => {
     try {
