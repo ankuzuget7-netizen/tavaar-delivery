@@ -29,6 +29,13 @@
         "buildType": "app-bundle"
       }
     },
+    "release": {
+      "distribution": "store",
+      "android": {
+        "image": "latest",
+        "buildType": "app-bundle"
+      }
+    },
     "ios-store": {
       "distribution": "store",
       "ios": {
