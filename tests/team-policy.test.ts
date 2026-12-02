@@ -4,9 +4,12 @@ import { assertTeamRoleAvailable, normalizeTeamPhone } from "../server/team-poli
 describe("restaurant team policy", () => {
   it("normalizes the supported Russian phone format", () => {
     expect(normalizeTeamPhone(" +7 (999) 123-45-67 ")).toBe("+79991234567");
+    expect(normalizeTeamPhone("8 999 123-45-67")).toBe("+79991234567");
+    expect(normalizeTeamPhone("79991234567")).toBe("+79991234567");
+    expect(normalizeTeamPhone("9991234567")).toBe("+79991234567");
   });
 
-  it.each(["8 999 123-45-67", "9991234567", "+7 999 123 45 6", "+799912345678"]) (
+  it.each(["+7 999 123 45 6", "+799912345678"]) (
     "rejects unsupported phone input %s",
     (phone) => expect(() => normalizeTeamPhone(phone)).toThrow("INVALID_PHONE"),
   );
