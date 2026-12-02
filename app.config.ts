@@ -24,7 +24,7 @@ const schemeFromBundleId = "tavaar";
 const env = {
   // App branding - update these values directly (do not use env vars)
   appName: "Таваар Доставка",
-  appSlug: "akdovurak",
+  appSlug: "tavaar",
   // Leave empty so web and native surfaces use the checked-in brand assets below.
   logoUrl: "",
   scheme: schemeFromBundleId,
@@ -57,7 +57,12 @@ const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
   version: "1.0.0",
-  extra: publicRuntime,
+  extra: {
+    ...publicRuntime,
+    eas: {
+      projectId: "e44b5ede-f42b-4cdd-ac0f-3e697ee4ca54",
+    },
+  },
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
