@@ -19,12 +19,16 @@ async function resolveYandexAccount(yandexOpenId: string, yandexId: string, phon
   const db = await getDb();
   if (!db) return undefined;
   const [binding] = await db.select().from(authProviderBindings).where(and(eq(authProviderBindings.channel, "yandex"), eq(authProviderBindings.providerUserId, yandexId))).limit(1);
+  const phoneOwner = phone ? await getUserByPhone(phone) : undefined;
+  if (phoneOwner?.phoneVerifiedAt && binding && binding.userId !== phoneOwner.id) {
+    await db.update(authProviderBindings).set({ userId: phoneOwner.id, updatedAt: new Date() }).where(eq(authProviderBindings.id, binding.id));
+    return phoneOwner;
+  }
   if (binding) {
     const [user] = await db.select().from(users).where(eq(users.id, binding.userId)).limit(1);
     return user;
   }
   const current = await getUserByOpenId(yandexOpenId);
-  const phoneOwner = phone ? await getUserByPhone(phone) : undefined;
   const target = phoneOwner?.phoneVerifiedAt ? phoneOwner : current;
   if (!target) return undefined;
   await db.insert(authProviderBindings).values({ userId: target.id, channel: "yandex", providerUserId: yandexId, verifiedAt: new Date() }).onDuplicateKeyUpdate({ set: { userId: target.id, updatedAt: new Date() } });
@@ -178,7 +182,7 @@ export function registerOAuthRoutes(app: Express) {
       const profile = await getYandexProfile(await exchangeYandexCode(code));
       const mapped = mapYandexProfile(profile);
       const yandexOpenId = `yandex:${String(profile.id)}`;
-      const linked = await resolveYandexAccount(yandexOpenId, String(profile.id), mapped.phone);
+      const linked = await resolveYandexAccount(yandexOpenId, String(profile.id), mapped.phoneVerified ? mapped.phone : undefined);
       let user;
       if (linked) {
         // Keep the existing user row, including owner/admin role, memberships,
