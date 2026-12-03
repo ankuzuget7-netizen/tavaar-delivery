@@ -1,12 +1,11 @@
+import { normalizeRussianPhone } from "../lib/phone";
+
 export type RestaurantTeamRole = "owner" | "manager" | "staff";
 
 /** Canonicalize the supported Russian account phone format without guessing country codes. */
 export function normalizeTeamPhone(value: string) {
-  const compact = value.trim().replace(/[\s()-]/g, "");
-  if (/^8\d{10}$/.test(compact)) return `+7${compact.slice(1)}`;
-  if (/^7\d{10}$/.test(compact)) return `+${compact}`;
-  if (/^\d{10}$/.test(compact)) return `+7${compact}`;
-  if (/^\+7\d{10}$/.test(compact)) return compact;
+  const normalized = normalizeRussianPhone(value);
+  if (normalized) return normalized;
   throw new Error("INVALID_PHONE");
 }
 

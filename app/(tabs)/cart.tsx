@@ -9,6 +9,7 @@ import { RemoteImage } from "@/components/remote-image";
 import { ScreenContainer } from "@/components/screen-container";
 import { useColors } from "@/hooks/use-colors";
 import { haptic } from "@/lib/haptics";
+import { formatRussianPhone, isValidRussianPhone, normalizeRussianPhone } from "@/lib/phone";
 import { trpc } from "@/lib/trpc";
 
 const makeRequestId = () => "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => { const random = Math.random() * 16 | 0; const value = char === "x" ? random : (random & 0x3 | 0x8); return value.toString(16); });
@@ -20,9 +21,11 @@ export default function CartScreen() {
   const me = trpc.auth.me.useQuery();
   const [address, setAddress] = useState("");
   const [contactPhone, setContactPhone] = useState("");
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [comment, setComment] = useState("");
   const [promoCode, setPromoCode] = useState("");
   const [fulfillment, setFulfillment] = useState<"delivery" | "pickup">("delivery");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card_on_delivery">("cash");
   const idempotencyKey = useRef(makeRequestId()).current;
   const restaurantId = cart[0]?.restaurantId ?? 0;
   const needsImageBackfill = hydrated && restaurantId > 0 && cart.some((item) => !item.imageUrl?.trim());
@@ -52,6 +55,14 @@ export default function CartScreen() {
   });
 
   useEffect(() => {
+    if (!contactPhone && me.data?.phone) setContactPhone(formatRussianPhone(me.data.phone));
+  }, [me.data?.phone]);
+
+  const normalizedPhone = normalizeRussianPhone(contactPhone);
+  const phoneValid = isValidRussianPhone(contactPhone);
+  const phoneError = phoneTouched && !phoneValid ? (contactPhone.trim() ? "Введите номер в формате +7 (XXX) XXX-XX-XX" : "Укажите номер телефона для связи") : undefined;
+
+  useEffect(() => {
     const menuItems = savedCartMenu.data?.items;
     if (!menuItems?.length) return;
     cart.forEach((item) => {
@@ -77,14 +88,17 @@ export default function CartScreen() {
     <SurfaceCard style={styles.checkout}>
       <SectionHeading title="Детали заказа" />
       <TextInput value={address} onChangeText={setAddress} placeholder={fulfillment === "delivery" ? "Адрес доставки" : "Адрес или комментарий для самовывоза"} placeholderTextColor={colors.muted} style={[styles.input, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border }]} />
-      <TextInput value={contactPhone} onChangeText={setContactPhone} placeholder="Телефон для связи · необязательно" keyboardType="phone-pad" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border }]} />
+      <TextInput value={contactPhone} onChangeText={(value) => { setPhoneTouched(true); setContactPhone(formatRussianPhone(value)); }} onBlur={() => setPhoneTouched(true)} placeholder="Телефон для связи · обязательно" keyboardType="phone-pad" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.foreground, backgroundColor: colors.background, borderColor: phoneError ? colors.error : colors.border }]} />
+      {phoneError ? <Text style={[styles.fieldError, { color: colors.error }]}>{phoneError}</Text> : <Text style={[styles.fieldHint, { color: colors.muted }]}>Номер нужен ресторану и курьеру для связи по этому заказу.</Text>}
       <TextInput value={comment} onChangeText={setComment} placeholder="Комментарий ресторану · необязательно" placeholderTextColor={colors.muted} style={[styles.input, styles.comment, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border }]} multiline />
       <Text style={[styles.paymentLabel, { color: colors.foreground }]}>Промокод</Text>
       <View style={styles.promoRow}><TextInput value={promoCode} onChangeText={setPromoCode} autoCapitalize="characters" placeholder="Промокод" placeholderTextColor={colors.muted} style={[styles.input, styles.promoInput, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border }]} /><Pressable onPress={() => void preview.refetch()} style={[styles.promoButton, { backgroundColor: colors.primary }]}><Text style={styles.primaryText}>Применить</Text></Pressable></View>
       {preview.error ? <Text style={[styles.error, { color: colors.error }]}>{preview.error.message}</Text> : null}
-      <Text style={[styles.paymentLabel, { color: colors.foreground }]}>Способ оплаты</Text>
-      <View style={[styles.paymentOption, { backgroundColor: `${colors.success}12`, borderColor: colors.success }]}><View style={[styles.paymentIcon, { backgroundColor: `${colors.success}20` }]}><Ionicons name="cash-outline" size={20} color={colors.success} /></View><View style={{ flex: 1 }}><Text style={[styles.paymentTitle, { color: colors.foreground }]}>Наличными при получении</Text><Text style={[styles.paymentBody, { color: colors.muted }]}>Оплата после получения заказа</Text></View><Ionicons name="checkmark-circle" size={21} color={colors.success} /></View>
-      <View style={[styles.paymentDisabled, { borderColor: colors.border }]}><Ionicons name="card-outline" size={20} color={colors.muted} /><Text style={[styles.paymentBody, { color: colors.muted }]}>Онлайн-оплата станет доступна после подключения платёжного провайдера</Text></View>
+      <Text style={[styles.paymentLabel, { color: colors.foreground }]}>Оплата при получении</Text>
+      <View style={[styles.paymentBox, { borderColor: colors.border, backgroundColor: colors.background }]}>
+        {([['cash', 'cash-outline', 'Наличными курьеру'], ['card_on_delivery', 'card-outline', 'Банковской картой курьеру']] as const).map(([method, icon, title]) => <Pressable key={method} onPress={() => setPaymentMethod(method)} style={[styles.paymentChoice, { borderColor: paymentMethod === method ? colors.primary : colors.border, backgroundColor: paymentMethod === method ? `${colors.primary}10` : colors.surface }]}><Ionicons name={icon} size={20} color={paymentMethod === method ? colors.primary : colors.muted} /><Text style={[styles.paymentTitle, { color: colors.foreground, flex: 1 }]}>{title}</Text><Ionicons name={paymentMethod === method ? "checkmark-circle" : "ellipse-outline"} size={21} color={paymentMethod === method ? colors.primary : colors.muted} /></Pressable>)}
+        <Text style={[styles.paymentBody, { color: colors.muted }]}>Деньги передаются курьеру при получении заказа.</Text>
+      </View>
       <View style={styles.totalInfo}>
         {preview.isFetching ? <Text style={[styles.totalInfoText, { color: colors.muted }]}>Пересчитываем заказ…</Text> : null}
         {calculation ? <Text style={[styles.totalInfoText, { color: colors.foreground }]}>Товары: {formatPrice(calculation.itemsSubtotalKopecks)}</Text> : null}
@@ -98,7 +112,7 @@ export default function CartScreen() {
       {me.isLoading ? <Text style={[styles.notice, { color: colors.muted }]}>Проверяем аккаунт…</Text> : null}
       {me.isError ? <Pressable onPress={() => void me.refetch()}><Text style={[styles.notice, { color: colors.error }]}>Не удалось проверить авторизацию. Нажмите, чтобы повторить.</Text></Pressable> : null}
       {me.isSuccess && !me.data ? <View style={[styles.authGate, { backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.authTitle, { color: colors.foreground }]}>Для оформления заказа нужен аккаунт</Text><Text style={[styles.notice, { color: colors.muted }]}>Зарегистрируйтесь или войдите по номеру телефона. Содержимое корзины сохранится.</Text><Pressable accessibilityRole="button" onPress={() => router.push("/auth/register" as never)} style={[styles.authButton, { backgroundColor: colors.primary }]}><Text style={[styles.authButtonText, { color: "#FFF8F1" }]}>Зарегистрироваться</Text></Pressable><Pressable accessibilityRole="button" onPress={() => router.push("/auth/login" as never)} style={[styles.authButton, { backgroundColor: colors.background, borderColor: colors.border, borderWidth: 1 }]}><Text style={[styles.authButtonText, { color: colors.foreground }]}>Уже есть аккаунт? Войти</Text></Pressable></View> : null}
-      <Pressable disabled={!me.data || hasMixedRestaurants || address.trim().length < 5 || order.isPending} onPress={() => { if (hasMixedRestaurants) { haptic("error"); return; } haptic("medium"); order.mutate({ restaurantId, items: cart.map((item) => ({ menuItemId: item.menuItemId, quantity: item.quantity })), fulfillment, paymentMethod: "cash", idempotencyKey, address, contactPhone: contactPhone.trim() || undefined, customerComment: comment.trim() || undefined, promoCode: promoCode.trim() || undefined }); }} style={[styles.primary, { backgroundColor: me.data && !hasMixedRestaurants && address.trim().length >= 5 ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: me.data && !hasMixedRestaurants && address.trim().length >= 5 ? "#FFF8F1" : colors.muted }]}>{hasMixedRestaurants ? "Смешанный заказ запрещён" : order.isPending ? "Оформляем…" : "Подтвердить заказ"}</Text></Pressable>
+      <Pressable disabled={!me.data || hasMixedRestaurants || address.trim().length < 5 || !phoneValid || order.isPending} onPress={() => { setPhoneTouched(true); if (hasMixedRestaurants || !phoneValid) { haptic("error"); return; } haptic("medium"); order.mutate({ restaurantId, items: cart.map((item) => ({ menuItemId: item.menuItemId, quantity: item.quantity })), fulfillment, paymentMethod, idempotencyKey, address, contactPhone: normalizedPhone, customerComment: comment.trim() || undefined, promoCode: promoCode.trim() || undefined }); }} style={[styles.primary, { backgroundColor: me.data && !hasMixedRestaurants && address.trim().length >= 5 && phoneValid ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: me.data && !hasMixedRestaurants && address.trim().length >= 5 && phoneValid ? "#FFF8F1" : colors.muted }]}>{hasMixedRestaurants ? "Смешанный заказ запрещён" : order.isPending ? "Оформляем…" : "Подтвердить заказ"}</Text></Pressable>
       {order.error ? <Text style={[styles.error, { color: colors.error }]}>{order.error.message}</Text> : null}
     </SurfaceCard>
   </ScrollView></ScreenContainer>;
@@ -141,11 +155,13 @@ const styles = StyleSheet.create({
   input: { minHeight: 47, borderRadius: 13, borderWidth: 1, paddingHorizontal: 13, paddingVertical: 11, fontSize: 14 },
   comment: { minHeight: 76, textAlignVertical: "top" },
   paymentLabel: { fontSize: 16, fontWeight: "900", marginTop: 4 },
-  paymentOption: { minHeight: 68, borderWidth: 1.3, borderRadius: 15, padding: 10, flexDirection: "row", alignItems: "center", gap: 9 },
+  paymentBox: { borderWidth: 1, borderRadius: 15, padding: 8, gap: 8 },
+  paymentChoice: { minHeight: 52, borderWidth: 1, borderRadius: 12, paddingHorizontal: 11, flexDirection: "row", alignItems: "center", gap: 9 },
   paymentIcon: { width: 38, height: 38, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   paymentTitle: { fontSize: 13, fontWeight: "900" },
   paymentBody: { flex: 1, fontSize: 11, lineHeight: 16, marginTop: 2 },
-  paymentDisabled: { minHeight: 49, borderWidth: 1, borderRadius: 13, paddingHorizontal: 11, flexDirection: "row", alignItems: "center", gap: 9 },
+  fieldHint: { fontSize: 11, lineHeight: 16, marginTop: -5 },
+  fieldError: { fontSize: 12, lineHeight: 17, marginTop: -5 },
   promoRow: { flexDirection: "row", gap: 8, alignItems: "center", minWidth: 0 },
   promoInput: { flex: 1, minWidth: 0 },
   promoButton: { minHeight: 47, borderRadius: 13, paddingHorizontal: 13, alignItems: "center", justifyContent: "center" },

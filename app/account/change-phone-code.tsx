@@ -11,7 +11,7 @@ export default function ChangePhoneCodeScreen() {
   const params = useLocalSearchParams<{ challengeId?: string; deepLink?: string; channel?: string; phone?: string }>();
   const challengeId = Number(params.challengeId);
   const deepLink = params.deepLink || "";
-  const channel = params.channel === "max" ? "MAX" : "Telegram";
+  const channel = "MAX";
   const [code, setCode] = useState("");
   const [flowToken, setFlowToken] = useState<string | undefined>();
   const [now, setNow] = useState(() => Date.now());

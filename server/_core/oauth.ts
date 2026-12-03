@@ -1,7 +1,9 @@
 import { ONE_YEAR_MS } from "../../shared/const.js";
 import type { Express, Request, Response } from "express";
 import { randomBytes } from "node:crypto";
-import { getUserByOpenId, getUserByPhone, upsertUser } from "../db";
+import { and, eq } from "drizzle-orm";
+import { getUserByOpenId, getUserByPhone, getDb, upsertUser } from "../db";
+import { authProviderBindings, users } from "../../drizzle/schema";
 import {
   clearYandexOAuthState,
   currentYandexOAuthState,
@@ -12,6 +14,22 @@ import {
 import { sdk } from "./sdk";
 import { ENV } from "./env";
 import { mapYandexProfile, type YandexProfile } from "./yandex-profile";
+
+async function resolveYandexAccount(yandexOpenId: string, yandexId: string, phone?: string | null) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const [binding] = await db.select().from(authProviderBindings).where(and(eq(authProviderBindings.channel, "yandex"), eq(authProviderBindings.providerUserId, yandexId))).limit(1);
+  if (binding) {
+    const [user] = await db.select().from(users).where(eq(users.id, binding.userId)).limit(1);
+    return user;
+  }
+  const current = await getUserByOpenId(yandexOpenId);
+  const phoneOwner = phone ? await getUserByPhone(phone) : undefined;
+  const target = phoneOwner?.phoneVerifiedAt ? phoneOwner : current;
+  if (!target) return undefined;
+  await db.insert(authProviderBindings).values({ userId: target.id, channel: "yandex", providerUserId: yandexId, verifiedAt: new Date() }).onDuplicateKeyUpdate({ set: { userId: target.id, updatedAt: new Date() } });
+  return target;
+}
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
@@ -159,33 +177,34 @@ export function registerOAuthRoutes(app: Express) {
     try {
       const profile = await getYandexProfile(await exchangeYandexCode(code));
       const mapped = mapYandexProfile(profile);
-      const openId = `yandex:${String(profile.id)}`;
-      const current = await getUserByOpenId(openId);
-      let phone: string | undefined = mapped.phone ?? undefined;
-      let phoneVerifiedAt: Date | undefined;
-      // Never replace an existing verified/different phone from an OAuth login.
-      if (phone && current?.phone && current.phone !== phone) phone = undefined;
-      if (phone && !current?.phone) {
-        const phoneOwner = await getUserByPhone(phone);
-        if (phoneOwner && phoneOwner.openId !== openId) phone = undefined;
+      const yandexOpenId = `yandex:${String(profile.id)}`;
+      const linked = await resolveYandexAccount(yandexOpenId, String(profile.id), mapped.phone);
+      let user;
+      if (linked) {
+        // Keep the existing user row, including owner/admin role, memberships,
+        // addresses and orders. Yandex is only an additional login identity.
+        await upsertUser({ openId: linked.openId, lastSignedIn: new Date() });
+        user = await getUserByOpenId(linked.openId);
+      } else {
+        let phone: string | undefined = mapped.phone ?? undefined;
+        let phoneVerifiedAt: Date | undefined;
+        const current = await getUserByOpenId(yandexOpenId);
+        if (mapped.phoneVerified && phone) phoneVerifiedAt = current?.phoneVerifiedAt ?? new Date();
+        user = await syncUser({
+          openId: yandexOpenId,
+          name: mapped.name,
+          firstName: mapped.firstName,
+          lastName: mapped.lastName,
+          gender: mapped.gender,
+          birthDate: mapped.birthDate,
+          phone,
+          phoneVerifiedAt,
+          email: mapped.email ?? undefined,
+          loginMethod: "yandex",
+        });
       }
-      // The status is set only when Yandex explicitly returns a verified flag.
-      if (mapped.phoneVerified && phone && (!current?.phone || current.phone === phone)) {
-        phoneVerifiedAt = current?.phoneVerifiedAt ?? new Date();
-      }
-      const user = await syncUser({
-        openId,
-        name: mapped.name,
-        firstName: mapped.firstName,
-        lastName: mapped.lastName,
-        gender: mapped.gender,
-        birthDate: mapped.birthDate,
-        phone,
-        phoneVerifiedAt,
-        email: mapped.email ?? undefined,
-        loginMethod: "yandex",
-      });
-      const sessionToken = await sdk.createSessionToken(openId, {
+      if (!user) throw new Error("YANDEX_USER_NOT_FOUND");
+      const sessionToken = await sdk.createSessionToken(user.openId, {
         name: user.name || profile.display_name || "",
         expiresInMs: ONE_YEAR_MS,
       });

@@ -134,7 +134,7 @@ export const appRouter = router({
   }),
   auth: router({
     me: publicProcedure.query(async ({ ctx }) => ctx.user ? ({ id: ctx.user.id, openId: ctx.user.openId, name: ctx.user.name, firstName: ctx.user.firstName, lastName: ctx.user.lastName, gender: ctx.user.gender, birthDate: ctx.user.birthDate, email: ctx.user.email, emailVerifiedAt: ctx.user.emailVerifiedAt, phone: ctx.user.phone, phoneVerifiedAt: ctx.user.phoneVerifiedAt, role: ctx.user.role, loginMethod: ctx.user.loginMethod, lastSignedIn: ctx.user.lastSignedIn, access: await getUserAccessProfile(ctx.user.id) }) : null),
-    requestPhoneChallenge: publicProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.enum(["telegram", "max"]), purpose: z.enum(["register", "login"]), name: z.string().trim().min(2).max(120).optional(), acceptTerms: z.boolean().optional(), acceptPrivacy: z.boolean().optional(), flowToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() })).mutation(async ({ input, ctx }) => {
+    requestPhoneChallenge: publicProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.literal("max"), purpose: z.enum(["register", "login"]), name: z.string().trim().min(2).max(120).optional(), acceptTerms: z.boolean().optional(), acceptPrivacy: z.boolean().optional(), flowToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() })).mutation(async ({ input, ctx }) => {
       try {
         const result = await requestPhoneChallenge({ ...input, ipHash: hashAuthContext(requestIp(ctx.req)) });
         if (result.flowToken) setPhoneFlowCookie(ctx.req, ctx.res, result.flowToken);
@@ -191,7 +191,7 @@ export const appRouter = router({
       } as const;
     }),
     profile: protectedProcedure.query(({ ctx }) => getAccountProfile(ctx.user.id)),
-    requestPhoneChange: protectedProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.enum(["telegram", "max"]) })).mutation(async ({ ctx, input }) => {
+    requestPhoneChange: protectedProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.literal("max") })).mutation(async ({ ctx, input }) => {
       try {
         const result = await requestPhoneChallenge({ ...input, purpose: "change_phone", userId: ctx.user.id, flowToken: currentPhoneFlowCookie(ctx.req), ipHash: hashAuthContext(requestIp(ctx.req)) });
         if (result.flowToken) setPhoneFlowCookie(ctx.req, ctx.res, result.flowToken);
@@ -206,7 +206,7 @@ export const appRouter = router({
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось начать смену номера." });
       }
     }),
-    requestProviderBinding: protectedProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.enum(["telegram", "max"]) })).mutation(async ({ ctx, input }) => {
+    requestProviderBinding: protectedProcedure.input(z.object({ phone: z.string().trim().min(12).max(16), channel: z.literal("max") })).mutation(async ({ ctx, input }) => {
       try { const result = await requestPhoneChallenge({ ...input, purpose: "bind_provider", userId: ctx.user.id, flowToken: currentPhoneFlowCookie(ctx.req), ipHash: hashAuthContext(requestIp(ctx.req)) });
         if (result.flowToken) setPhoneFlowCookie(ctx.req, ctx.res, result.flowToken);
         return result; }
@@ -250,7 +250,7 @@ export const appRouter = router({
     deleteDiscount: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => { try { return await deleteOwnerDiscount(ctx.user.id, input.id); } catch { throw new TRPCError({ code: "NOT_FOUND", message: "Скидка не найдена." }); } }),
     savePromoCode: protectedProcedure.input(z.object({ id: z.number().int().positive().optional(), code: z.string().trim().min(3).max(64), discountType: z.enum(["percent", "fixed"]), value: z.number().int().positive(), minOrderKopecks: z.number().int().min(0), usageLimit: z.number().int().positive().optional(), usagePerUserLimit: z.number().int().positive().optional(), startsAt: z.string().datetime().optional(), endsAt: z.string().datetime().optional(), isActive: z.boolean() })).mutation(async ({ ctx, input }) => { try { return await saveOwnerPromoCode(ctx.user.id, input); } catch (error) { const code = error instanceof Error ? error.message : ""; if (code === "PROMO_DUPLICATE") throw new TRPCError({ code: "CONFLICT", message: "Такой промокод уже есть у этого заведения." }); if (code === "INVALID_PROMO_CODE") throw new TRPCError({ code: "BAD_REQUEST", message: "Код: минимум 3 символа, только буквы, цифры, _ или -." }); if (code === "INVALID_DISCOUNT") throw new TRPCError({ code: "BAD_REQUEST", message: "Проверьте размер скидки." }); throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось сохранить промокод." }); } }),
     deletePromoCode: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ ctx, input }) => { try { return await deleteOwnerPromoCode(ctx.user.id, input.id); } catch { throw new TRPCError({ code: "NOT_FOUND", message: "Промокод не найден." }); } }),
-    updateProfile: protectedProcedure.input(z.object({ name: z.string().trim().min(2).max(120), phone: z.string().trim().max(32).optional() })).mutation(async ({ ctx, input }) => { try { return await updateAccountProfile(ctx.user.id, input); } catch (error) { if (error instanceof Error && error.message === "PHONE_CHANGE_REQUIRES_CONFIRMATION") throw new TRPCError({ code: "CONFLICT", message: "Для смены подтверждённого номера нужно пройти новое подтверждение через Telegram или MAX." }); throw error; } }),
+    updateProfile: protectedProcedure.input(z.object({ name: z.string().trim().min(2).max(120), phone: z.string().trim().max(32).optional() })).mutation(async ({ ctx, input }) => { try { return await updateAccountProfile(ctx.user.id, input); } catch (error) { if (error instanceof Error && error.message === "PHONE_CHANGE_REQUIRES_CONFIRMATION") throw new TRPCError({ code: "CONFLICT", message: "Для смены подтверждённого номера нужно пройти подтверждение через MAX." }); throw error; } }),
     addresses: router({
       list: protectedProcedure.query(({ ctx }) => listAddresses(ctx.user.id)),
       create: protectedProcedure.input(z.object({ city: z.string().trim().min(2).max(120), street: z.string().trim().min(2).max(160), house: z.string().trim().min(1).max(32), entrance: z.string().trim().max(16).optional(), floor: z.string().trim().max(16).optional(), apartment: z.string().trim().max(16).optional(), intercom: z.string().trim().max(32).optional(), comment: z.string().trim().max(500).optional(), isDefault: z.boolean().optional() })).mutation(({ ctx, input }) => createAddress(ctx.user.id, input)),
@@ -388,7 +388,7 @@ export const appRouter = router({
         catch (error) { const code = error instanceof Error ? error.message : ""; const messages: Record<string, string> = { ONE_RESTAURANT_ONLY: "В одном заказе можно оформить блюда только из одного заведения.", PROMO_NOT_FOUND: "Промокод не найден для этого заведения.", PROMO_EXPIRED: "Промокод ещё не действует или уже истёк.", PROMO_USAGE_LIMIT: "Лимит использований промокода исчерпан.", PROMO_USER_LIMIT: "Вы уже использовали этот промокод максимальное число раз.", PROMO_MIN_ORDER_NOT_REACHED: "Минимальная сумма заказа для промокода ещё не достигнута." }; if (messages[code]) throw new TRPCError({ code: "BAD_REQUEST", message: messages[code] }); throw new TRPCError({ code: "BAD_REQUEST", message: "Не удалось пересчитать цены заказа." }); }
       }),
     create: protectedProcedure
-      .input(z.object({ restaurantId: z.number().int().positive(), items: z.array(z.object({ menuItemId: z.number().int().positive(), quantity: z.number().int().min(1).max(99) })).min(1).max(50), fulfillment: z.enum(["delivery", "pickup"]), paymentMethod: z.literal("cash"), idempotencyKey: z.string().uuid(), address: z.string().trim().min(5).max(400), contactPhone: z.string().trim().min(7).max(32).optional(), customerComment: z.string().trim().max(1000).optional(), promoCode: z.string().trim().max(64).optional() }))
+      .input(z.object({ restaurantId: z.number().int().positive(), items: z.array(z.object({ menuItemId: z.number().int().positive(), quantity: z.number().int().min(1).max(99) })).min(1).max(50), fulfillment: z.enum(["delivery", "pickup"]), paymentMethod: z.enum(["cash", "card_on_delivery"]), idempotencyKey: z.string().uuid(), address: z.string().trim().min(5).max(400), contactPhone: z.string().trim().regex(/^\+7\d{10}$/, "Укажите корректный номер телефона в формате +7XXXXXXXXXX"), customerComment: z.string().trim().max(1000).optional(), promoCode: z.string().trim().max(64).optional() }))
       .mutation(async ({ ctx, input }) => {
         try {
           return await createCustomerOrder(ctx.user.id, input);
@@ -397,6 +397,7 @@ export const appRouter = router({
           if (error instanceof Error && error.message === "ONE_RESTAURANT_ONLY") throw new TRPCError({ code: "BAD_REQUEST", message: "В одном заказе можно оформить блюда только из одного заведения." });
           if (error instanceof Error && (error.message === "MENU_ITEMS_UNAVAILABLE" || error.message === "INVALID_ORDER_ITEMS")) throw new TRPCError({ code: "BAD_REQUEST", message: "Некоторые блюда недоступны. Обновите меню и попробуйте снова." });
           if (error instanceof Error && error.message === "IDEMPOTENCY_KEY_CONFLICT") throw new TRPCError({ code: "CONFLICT", message: "Ключ повторной отправки уже связан с другим пользователем." });
+          if (error instanceof Error && error.message === "INVALID_CONTACT_PHONE") throw new TRPCError({ code: "BAD_REQUEST", message: "Укажите корректный номер телефона для связи." });
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Не удалось оформить заказ." });
         }
       }),

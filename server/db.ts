@@ -29,6 +29,7 @@ import { storagePut } from "./storage";
 import { RESTAURANT_OPERATOR_ROLES } from "./membership-policy";
 import { assertTeamRoleAvailable, normalizeTeamPhone } from "./team-policy";
 import { getPostedLedgerEntries, summarizeLedger, syncOrderLedger } from "./ledger";
+import { normalizeRussianPhone } from "../lib/phone";
 
 const NEW_ORDER_NOTIFICATION_TITLE = "Новый заказ";
 
@@ -692,8 +693,10 @@ export async function getPublicRestaurantMenu(restaurantId: number) {
 }
 
 export async function createCustomerOrder(userId: number, input: {
-  restaurantId: number; items: { menuItemId: number; quantity: number }[]; fulfillment: "delivery" | "pickup"; paymentMethod: "cash"; idempotencyKey: string; address: string; contactPhone?: string; customerComment?: string; promoCode?: string;
+  restaurantId: number; items: { menuItemId: number; quantity: number }[]; fulfillment: "delivery" | "pickup"; paymentMethod: "cash" | "card_on_delivery"; idempotencyKey: string; address: string; contactPhone: string; customerComment?: string; promoCode?: string;
 }) {
+  const contactPhone = normalizeRussianPhone(input.contactPhone);
+  if (!contactPhone) throw new Error("INVALID_CONTACT_PHONE");
   const db = await getDb(); if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx.select({ id: orders.id, customerId: orders.customerId, totalKopecks: orders.totalKopecks, status: orders.status }).from(orders).where(eq(orders.idempotencyKey, input.idempotencyKey)).limit(1);
@@ -707,7 +710,7 @@ export async function createCustomerOrder(userId: number, input: {
     const pricedSubtotalKopecks = Math.max(0, subtotalKopecks - promoDiscountKopecks);
     const deliveryFeeKopecks = calculateDeliveryFee(restaurant, pricedSubtotalKopecks, input.fulfillment);
     const totalKopecks = Math.max(0, pricedSubtotalKopecks + deliveryFeeKopecks);
-    const orderResult = await tx.insert(orders).values({ customerId: userId, restaurantId: input.restaurantId, fulfillment: input.fulfillment, paymentMethod: input.paymentMethod, idempotencyKey: input.idempotencyKey, address: input.address.trim(), contactPhone: input.contactPhone?.trim() || null, customerComment: input.customerComment?.trim() || null, deliveryFeeKopecks, subtotalKopecks, discountKopecks: itemDiscountKopecks + promoDiscountKopecks, promoCode: promo?.code ?? null, totalKopecks, status: "placed" });
+    const orderResult = await tx.insert(orders).values({ customerId: userId, restaurantId: input.restaurantId, fulfillment: input.fulfillment, paymentMethod: input.paymentMethod, idempotencyKey: input.idempotencyKey, address: input.address.trim(), contactPhone, customerComment: input.customerComment?.trim() || null, deliveryFeeKopecks, subtotalKopecks, discountKopecks: itemDiscountKopecks + promoDiscountKopecks, promoCode: promo?.code ?? null, totalKopecks, status: "placed" });
     const orderId = Number(orderResult[0].insertId);
     await tx.insert(orderItems).values(lines.map((line) => ({ orderId, ...line })));
     if (promo) { await tx.update(promoCodes).set({ usageCount: sql`${promoCodes.usageCount} + 1` }).where(eq(promoCodes.id, promo.id)); await tx.insert(promoCodeUsages).values({ promoCodeId: promo.id, restaurantId: input.restaurantId, orderId, customerId: userId, discountKopecks: promoDiscountKopecks }); }

@@ -22,7 +22,6 @@ function SettingsForm({ profile, colors }: { profile: Profile; colors: ReturnTyp
   const [name, setName] = useState(profile.name || "");
   const [phone, setPhone] = useState(profile.phone || "");
   const [newPhone, setNewPhone] = useState("");
-  const [channel, setChannel] = useState<"telegram" | "max">("telegram");
   const [hapticsEnabled, setHapticsEnabledState] = useState(isHapticsEnabled());
   const [notice, setNotice] = useState("");
   const utils = trpc.useUtils();
@@ -41,14 +40,13 @@ function SettingsForm({ profile, colors }: { profile: Profile; colors: ReturnTyp
     <Text style={[styles.muted, { color: colors.muted }]}>{profile.phoneVerifiedAt ? "Подтверждённый номер нельзя заменить редактированием профиля." : "Номер можно добавить для связи по доставке."}</Text>
     <Pressable disabled={update.isPending || !name.trim()} onPress={() => update.mutate({ name, phone })} style={[styles.primary, { backgroundColor: name.trim() ? colors.primary : colors.border }]}><Text style={styles.primaryText}>{update.isPending ? "Сохраняем…" : "Сохранить профиль"}</Text></Pressable>
     <Text style={[styles.section, { color: colors.foreground, marginTop: 8 }]}>Безопасность</Text>
-    <Text style={[styles.muted, { color: colors.muted }]}>Вход и регистрация подтверждаются одноразовым кодом через официальный бот Telegram или MAX. Коды не хранятся в приложении.</Text>
+    <Text style={[styles.muted, { color: colors.muted }]}>Вход и регистрация подтверждаются одноразовым кодом через официальный MAX-бот. Коды не хранятся в приложении.</Text>
     <View style={[styles.hapticsRow, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={{ flex: 1 }}><Text style={[styles.label, { color: colors.foreground }]}>Тактильная отдача</Text><Text style={[styles.muted, { color: colors.muted }]}>Мягкая вибрация при нажатиях, изменении корзины и подтверждении заказа.</Text></View><Switch value={hapticsEnabled} onValueChange={(value) => { haptic(value ? "selection" : "warning"); setHapticsEnabledState(value); void setHapticsEnabled(value); }} trackColor={{ false: colors.border, true: colors.primary + "70" }} thumbColor={hapticsEnabled ? colors.primary : colors.muted} accessibilityLabel="Тактильная отдача" /></View>
     {profile.phoneVerifiedAt ? <View style={[styles.changeBox, { borderColor: colors.border, backgroundColor: colors.surface }]}>
       <Text style={[styles.label, { color: colors.foreground }]}>Смена подтверждённого номера</Text>
       <TextInput value={newPhone} onChangeText={setNewPhone} keyboardType="phone-pad" placeholder="Новый номер: +7XXXXXXXXXX" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background }]} />
-      <View style={styles.channels}>{(["telegram", "max"] as const).map((value) => <Pressable key={value} onPress={() => setChannel(value)} style={[styles.channel, { borderColor: channel === value ? colors.primary : colors.border, backgroundColor: channel === value ? colors.primary : colors.background }]}><Text style={{ color: channel === value ? "#FFF8F1" : colors.foreground, fontWeight: "800" }}>{value === "telegram" ? "Telegram" : "MAX"}</Text></Pressable>)}</View>
-      <Text style={[styles.muted, { color: colors.muted }]}>Код придёт в выбранный бот. Старый номер останется действующим до успешного подтверждения нового.</Text>
-      <Pressable disabled={requestChange.isPending || newPhone.trim().length < 12} onPress={() => requestChange.mutate({ phone: newPhone, channel })} style={[styles.primary, { backgroundColor: newPhone.trim().length >= 12 ? colors.primary : colors.border }]}><Text style={styles.primaryText}>{requestChange.isPending ? "Запрашиваем код…" : "Подтвердить новый номер"}</Text></Pressable>
+      <Text style={[styles.muted, { color: colors.muted }]}>Код придёт в официальный MAX-бот. Старый номер останется действующим до успешного подтверждения нового.</Text>
+      <Pressable disabled={requestChange.isPending || newPhone.trim().length < 12} onPress={() => requestChange.mutate({ phone: newPhone, channel: "max" })} style={[styles.primary, { backgroundColor: newPhone.trim().length >= 12 ? colors.primary : colors.border }]}><Text style={styles.primaryText}>{requestChange.isPending ? "Запрашиваем код…" : "Подтвердить новый номер"}</Text></Pressable>
       {requestChange.error ? <Text style={[styles.error, { color: colors.error }]}>{requestChange.error.message}</Text> : null}
     </View> : null}
     {notice ? <Text style={[styles.notice, { color: colors.success }]}>{notice}</Text> : null}

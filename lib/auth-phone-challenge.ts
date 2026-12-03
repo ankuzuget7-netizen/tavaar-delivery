@@ -3,7 +3,7 @@ import * as Auth from "@/lib/_core/auth";
 
 export type PhoneChallengeInput = {
   phone: string;
-  channel: "telegram" | "max";
+  channel: "max";
   purpose: "register" | "login";
   name?: string;
   acceptTerms?: boolean;
@@ -12,7 +12,7 @@ export type PhoneChallengeInput = {
 
 export type PhoneChallengeResult = {
   challengeId: number;
-  channel: "telegram" | "max";
+  channel: "max";
   deepLink?: string;
   expiresAt: string | Date;
   linked: boolean;

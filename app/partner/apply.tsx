@@ -54,7 +54,7 @@ export default function PartnerApplyScreen() {
     <View onLayout={(event) => setFormOffset(event.nativeEvent.layout.y)} style={[styles.form, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <Field label="Название заведения *" placeholder="Например, кафе «Саян»" value={values.name} onChangeText={(value) => set("name", value)} colors={colors} />
       <Field label="Имя и должность / роль *" placeholder="Например, Ян, владелец" value={values.contact} onChangeText={(value) => set("contact", value)} colors={colors} />
-      <Field label="Телефон или контакт в MAX / Telegram *" placeholder="+7 900 000-00-00 или @username" value={values.phone} onChangeText={(value) => set("phone", value)} colors={colors} keyboardType="phone-pad" />
+      <Field label="Телефон или контакт в MAX *" placeholder="+7 900 000-00-00 или @username" value={values.phone} onChangeText={(value) => set("phone", value)} colors={colors} keyboardType="phone-pad" />
       <Field label="Населённый пункт / адрес *" placeholder="Ак-Довурак, улица, дом" value={values.address} onChangeText={(value) => set("address", value)} colors={colors} />
       <Field label="Ссылка на меню, соцсети или комментарий" placeholder="Ссылка или дополнительная информация" value={values.description} onChangeText={(value) => set("description", value)} colors={colors} multiline />
       {error ? <View style={[styles.error, { backgroundColor: colors.error + "14" }]}><Ionicons name="alert-circle-outline" size={20} color={colors.error} /><Text style={[styles.errorText, { color: colors.foreground }]}>{error}</Text></View> : null}

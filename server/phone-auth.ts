@@ -65,7 +65,7 @@ function safeEqualHex(value: string, expected: string) {
 async function findProviderBinding(db: Awaited<ReturnType<typeof getDb>>, channel: PhoneChannel, providerUserId: string) {
   if (!db) return undefined;
   const [binding] = await db.select().from(authProviderBindings).where(and(eq(authProviderBindings.channel, channel), eq(authProviderBindings.providerUserId, providerUserId))).limit(1);
-  return binding;
+  return binding ? { ...binding, channel: "max" as const } : undefined;
 }
 
 function publicChallenge(row: typeof phoneAuthChallenges.$inferSelect, deepLink?: string, flowToken?: string) {
@@ -183,6 +183,7 @@ export async function verifyPhoneChallenge(challengeId: number, code: string, op
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const [row] = await db.select().from(phoneAuthChallenges).where(eq(phoneAuthChallenges.id, challengeId)).limit(1);
   if (!row || row.expiresAt <= new Date() || row.consumedAt || !row.providerChatId || !row.providerUserId || !row.codeHash || !row.codeExpiresAt || row.codeExpiresAt <= new Date()) throw new Error("CODE_EXPIRED");
+  if (row.channel !== "max") throw new Error("CHALLENGE_NOT_ALLOWED");
   if (!options?.flowToken || !row.flowTokenHash || hashValue(options.flowToken) !== row.flowTokenHash) {
     await recordSecurityEvent(db, { action: "phone.verify.flow_mismatch", actorUserId: row.userId, phone: row.phone, ipHash: options?.ipHash, sessionHash: row.flowTokenHash, metadata: { challengeId } });
     throw new Error("CHALLENGE_NOT_ALLOWED");
@@ -195,7 +196,7 @@ export async function verifyPhoneChallenge(challengeId: number, code: string, op
   }
   if (options?.purpose && row.purpose !== options.purpose) throw new Error("CHALLENGE_NOT_ALLOWED");
   if (options?.userId && row.userId !== options.userId) throw new Error("CHALLENGE_NOT_ALLOWED");
-  const binding = await findProviderBinding(db, row.channel, row.providerUserId);
+  const binding = await findProviderBinding(db, "max", row.providerUserId);
   assertProviderCanComplete({ purpose: row.purpose, userId: row.userId || undefined, binding });
   const [existing] = await db.select().from(users).where(eq(users.phone, row.phone)).limit(1);
   let user = existing;

@@ -200,7 +200,7 @@ export const orders = mysqlTable("orders", {
   restaurantId: int("restaurantId").notNull().references(() => restaurants.id),
   status: mysqlEnum("status", ["placed", "restaurant_confirmed", "preparing", "ready", "courier_assigned", "handed_to_courier", "in_transit", "delivered", "completed", "cancelled", "restaurant_rejected", "payment_error", "refunded", "complaint"]).default("placed").notNull(),
   fulfillment: mysqlEnum("fulfillment", ["delivery", "pickup"]).default("delivery").notNull(),
-  paymentMethod: mysqlEnum("paymentMethod", ["cash", "online"]).default("cash").notNull(),
+  paymentMethod: mysqlEnum("paymentMethod", ["cash", "card_on_delivery", "online"]).default("cash").notNull(),
   paymentStatus: mysqlEnum("paymentStatus", ["not_required", "pending", "authorized", "paid", "failed", "cancelled", "refunded"]).default("not_required").notNull(),
   idempotencyKey: varchar("idempotencyKey", { length: 64 }).unique(),
   address: varchar("address", { length: 400 }).notNull(),
@@ -416,7 +416,7 @@ export const phoneAuthChallenges = mysqlTable("phone_auth_challenges", {
 export const authProviderBindings = mysqlTable("auth_provider_bindings", {
   id: int("id").autoincrement().primaryKey(),
   userId: int("userId").notNull().references(() => users.id),
-  channel: mysqlEnum("channel", ["telegram", "max"]).notNull(),
+  channel: mysqlEnum("channel", ["telegram", "max", "yandex"]).notNull(),
   providerUserId: varchar("providerUserId", { length: 128 }).notNull(),
   providerChatId: varchar("providerChatId", { length: 128 }),
   verifiedAt: timestamp("verifiedAt").defaultNow().notNull(),

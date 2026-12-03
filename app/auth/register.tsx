@@ -13,27 +13,25 @@ export default function RegisterScreen() {
   const colors = useColors();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("+7");
-  const [channel, setChannel] = useState<"telegram" | "max">("telegram");
+  const channel = "max" as const;
   const [terms, setTerms] = useState(false);
   const [privacy, setPrivacy] = useState(false);
   const challenge = useMutation({ mutationFn: requestPhoneChallengeJson, onSuccess: (data) => {
     router.push({ pathname: "/auth/phone-code", params: { challengeId: String(data.challengeId), deepLink: data.deepLink || "", channel: data.channel, phone: formattedPhone } } as never);
     if (data.channel === "max" && data.deepLink) void openMaxBotLink(data.deepLink).catch(() => undefined);
-    if (data.channel === "telegram" && data.deepLink) void Linking.openURL(data.deepLink).catch(() => undefined);
   } });
   const formattedPhone = formatPhone(phone);
   const valid = name.trim().length >= 2 && isCompleteRussianPhone(formattedPhone) && terms && privacy;
   return <ScreenContainer style={[styles.screen, { backgroundColor: colors.background }]}><ScrollView contentContainerStyle={styles.content}>
     <Text style={[styles.eyebrow, { color: colors.primary }]}>НОВЫЙ АККАУНТ</Text>
     <Text style={[styles.title, { color: colors.foreground }]}>Регистрация</Text>
-    <Text style={[styles.body, { color: colors.muted }]}>Укажите имя и телефон. Подтверждение отправим через выбранный официальный бот. Один Telegram/MAX аккаунт может быть привязан только к одному профилю.</Text>
+    <Text style={[styles.body, { color: colors.muted }]}>Укажите имя и телефон. Подтверждение отправим через официальный MAX-бот. Один MAX-аккаунт может быть привязан только к одному профилю.</Text>
     <Field label="Имя" value={name} onChangeText={setName} placeholder="Как к вам обращаться?" colors={colors} />
     <Field label="Номер телефона" value={phone} onChangeText={(value) => setPhone(formatPhone(value))} placeholder="+7 900 000-00-00" colors={colors} keyboardType="phone-pad" />
-    <Text style={[styles.label, { color: colors.foreground }]}>Канал подтверждения</Text>
-    <View style={styles.channels}>{([ ["telegram", "Telegram"], ["max", "MAX"] ] as const).map(([value, label]) => <Pressable key={value} onPress={() => setChannel(value)} style={[styles.channel, { borderColor: channel === value ? colors.primary : colors.border, backgroundColor: channel === value ? colors.primary + "12" : colors.surface }]}><Text style={[styles.channelText, { color: channel === value ? colors.primary : colors.foreground }]}>{label}</Text></Pressable>)}</View>
+    <Text style={[styles.label, { color: colors.foreground }]}>Подтверждение через MAX</Text>
     <Consent checked={terms} onPress={() => setTerms(!terms)} text="Принимаю пользовательское соглашение" colors={colors} />
     <Consent checked={privacy} onPress={() => setPrivacy(!privacy)} text="Принимаю политику конфиденциальности" colors={colors} />
-    <Pressable disabled={challenge.isPending || !valid} onPress={() => challenge.mutate({ name: name.trim(), phone: formattedPhone, channel, purpose: "register", acceptTerms: true, acceptPrivacy: true })} style={[styles.primary, { backgroundColor: valid ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: valid ? "#FFF8F1" : colors.muted }]}>{challenge.isPending ? "Готовим ссылку…" : "Продолжить"}</Text></Pressable>
+    <Pressable disabled={challenge.isPending || !valid} onPress={() => challenge.mutate({ name: name.trim(), phone: formattedPhone, channel, purpose: "register", acceptTerms: true, acceptPrivacy: true })} style={[styles.primary, { backgroundColor: valid ? colors.primary : colors.border }]}><Text style={[styles.primaryText, { color: valid ? "#FFF8F1" : colors.muted }]}>{challenge.isPending ? "Готовим ссылку MAX…" : "Зарегистрироваться через MAX"}</Text></Pressable>
     <Pressable onPress={() => { const base = getApiBaseUrl() || (Platform.OS === "web" ? window.location.origin : "https://tavaar.online"); const suffix = Platform.OS === "web" ? "" : `?return_uri=${encodeURIComponent(getRedirectUri())}`; void Linking.openURL(`${base}/api/oauth/yandex/start${suffix}`); }} style={[styles.oauth, { borderColor: colors.border, backgroundColor: colors.surface }]}><Text style={[styles.oauthText, { color: colors.foreground }]}>Зарегистрироваться через Яндекс</Text></Pressable>
     {challenge.error ? <Text style={[styles.error, { color: colors.error }]}>{challenge.error.message}</Text> : null}
     <Pressable onPress={() => router.push("/auth/login" as never)}><Text style={[styles.secondary, { color: colors.foreground }]}>Уже есть аккаунт? <Text style={{ color: colors.primary }}>Войти</Text></Text></Pressable>

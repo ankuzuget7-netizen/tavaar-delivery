@@ -22,6 +22,10 @@ describe("Yandex profile mapping", () => {
     expect(mapYandexProfile({ phone_verified: true, default_phone: { number: "+79000000000" } }).phoneVerified).toBe(true);
   });
 
+  it("uses the Yandex login when no display name is provided", () => {
+    expect(mapYandexProfile({ login: "yandex_user" }).name).toBe("yandex_user");
+  });
+
   it("ignores malformed or incomplete birthday values", () => {
     expect(mapYandexProfile({ birthday: "0000-12-23" }).birthDate).toBe("0000-12-23");
     expect(mapYandexProfile({ birthday: "not-a-date" }).birthDate).toBeNull();

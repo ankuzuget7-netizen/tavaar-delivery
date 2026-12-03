@@ -8,7 +8,7 @@ type LedgerOrder = {
   restaurantId: number;
   totalKopecks: number;
   deliveryFeeKopecks: number;
-  paymentMethod: "cash" | "online";
+  paymentMethod: "cash" | "card_on_delivery" | "online";
   paymentStatus: "not_required" | "pending" | "authorized" | "paid" | "failed" | "cancelled" | "refunded";
   status: string;
 };
